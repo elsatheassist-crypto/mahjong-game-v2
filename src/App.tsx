@@ -7,7 +7,7 @@ import DiscardPile from './components/DiscardPile';
 import FlowerArea from './components/FlowerArea';
 import SettingsModal from './components/SettingsModal';
 import { Tile as TileType, TILE_DISPLAY, Suit } from './core/tile';
-import { canChi, canPeng, canGang, getChiOptions, getPengOption, getGangOption } from './core/meld';
+import { canChi, canPeng, canGang, getChiOptions, getPengOption, getGangOption, getSelfDrawnActions, canAngang, MeldAction } from './core/meld';
 import { canWinByClaimingDiscard, checkWin } from './core/win';
 
 interface MeldAndFlowerAreaProps {
@@ -63,6 +63,7 @@ function App() {
       chiActionWithOption,
       pengAction,
       gangAction,
+      gangActionWithOption,
       winAction,
       confirmReveal,
       setDifficulty,
@@ -158,6 +159,24 @@ function App() {
     return false;
   }, [state.phase, isHumanDiscardPhase, humanPlayer.hand, humanPlayer.melds]);
 
+  // Self-drawn kong options in the discard phase: 暗槓 (4 identical tiles
+  // in hand) and 補槓 (already ponged + drew the 4th tile). Previously the
+  // discard-phase UI never computed these, so the 槓 button never appeared.
+  const selfDrawnKongOptions = useMemo(() => {
+    if (state.phase !== GamePhase.PLAYING) return [];
+    if (!isHumanDiscardPhase) return [];
+
+    const drawnTile = lastDrawnTileId
+      ? humanPlayer.hand.find((tile) => tile.id === lastDrawnTileId) ?? null
+      : null;
+    if (drawnTile) {
+      return getSelfDrawnActions(humanPlayer, drawnTile);
+    }
+    // No drawn tile tracked (e.g. right after claiming chi/peng): a
+    // concealed kong already in hand is still available.
+    return canAngang(humanPlayer);
+  }, [state.phase, isHumanDiscardPhase, humanPlayer, lastDrawnTileId]);
+
   // Auto-pass when human cannot act on discard
   useEffect(() => {
     if (!isHumanWaitingPhase) return;
@@ -207,6 +226,10 @@ function App() {
   const handleGang = useCallback(() => {
     gangAction();
   }, [gangAction]);
+
+  const handleSelfDrawnGang = useCallback((option: MeldAction) => {
+    gangActionWithOption(option);
+  }, [gangActionWithOption]);
 
   const handleHu = useCallback(() => {
     winAction();
@@ -475,6 +498,7 @@ function App() {
     if (isHumanDrawPhase) return '🎯 輪到你了 — 點擊摸牌';
     if (isHumanDiscardPhase) {
       if (canZimo) return '🎉 恭喜！可以自摸！';
+      if (selfDrawnKongOptions.length > 0) return '👤 可以槓';
       return '👤 輪到你了 — 請出牌';
     }
     if (isHumanWaitingPhase) {
@@ -785,21 +809,34 @@ function App() {
                   </button>
                 )}
               </>
-            ) : isHumanDiscardPhase && canZimo ? (
+            ) : isHumanDiscardPhase && (canZimo || selfDrawnKongOptions.length > 0) ? (
               <>
-                <button
-                  onClick={handleZimo}
-                  className="px-6 py-2 rounded-lg font-bold text-white bg-green-500 hover:bg-green-600 cursor-pointer"
-                >
-                  自摸胡
-                </button>
-                <button
-                  onClick={handlePass}
-                  disabled={isAITurn}
-                  className="px-6 py-2 rounded-lg font-bold text-white bg-gray-600 hover:bg-gray-700 disabled:opacity50 disabled:cursor-not-allowed"
-                >
-                  過
-                </button>
+                {canZimo && (
+                  <button
+                    onClick={handleZimo}
+                    className="px-6 py-2 rounded-lg font-bold text-white bg-green-500 hover:bg-green-600 cursor-pointer"
+                  >
+                    自摸胡
+                  </button>
+                )}
+                {selfDrawnKongOptions.map((option) => (
+                  <button
+                    key={`${option.type}-${option.tiles[0]?.id}`}
+                    onClick={() => handleSelfDrawnGang(option)}
+                    className="px-6 py-2 rounded-lg font-bold text-white bg-purple-500 hover:bg-purple-600 cursor-pointer"
+                  >
+                    槓{selfDrawnKongOptions.length > 1 ? getTileLabel(option.tiles[0]) : ''}
+                  </button>
+                ))}
+                {canZimo && (
+                  <button
+                    onClick={handlePass}
+                    disabled={isAITurn}
+                    className="px-6 py-2 rounded-lg font-bold text-white bg-gray-600 hover:bg-gray-700 disabled:opacity50 disabled:cursor-not-allowed"
+                  >
+                    過
+                  </button>
+                )}
               </>
             ) : (
               <div className="text-white/50 text-sm">等待中...</div>
