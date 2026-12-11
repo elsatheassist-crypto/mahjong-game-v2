@@ -288,13 +288,13 @@ function executeHumanSelfDrawnKong(
       players,
       turnAction: 'discard',
       lastAction: 'angang',
-      lastMeldAction: replacementTile
-        ? {
-            type: 'gang',
-            player: 0,
-            tile: replacementTile,
-          }
-        : undefined,
+      lastMeldAction: {
+        type: 'gang',
+        player: 0,
+        // Status text must name the kong tile, not the replacement tile
+        // drawn after the kong (e.g. 暗槓五萬, not the 四筒 drawn next).
+        tile: meldAction.tiles[0],
+      },
     };
 
     set({
@@ -1374,7 +1374,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
               lastMeldAction: {
                 type: 'gang',
                 player: newState.currentPlayer,
-                tile: drawnTile!,
+                // Name the kong tile, not the replacement tile drawn after it.
+                tile: meldAction.tiles[0],
               },
             };
 

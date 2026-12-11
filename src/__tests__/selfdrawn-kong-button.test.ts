@@ -252,6 +252,13 @@ describe('self-drawn kong in the discard phase (issue #9)', () => {
     expect(human.hand.some((t) => t.id === replacementTile.id)).toBe(true);
     expect(result.lastDrawnTileId).toBe(replacementTile.id);
     expect(result.state.wall.position).toBe(1);
+    // Status text must name the kong tile (二萬), not the replacement
+    // tile drawn after the kong (九筒) — previously it showed the latter.
+    expect(result.state.lastMeldAction).toEqual({
+      type: 'gang',
+      player: 0,
+      tile: expect.objectContaining({ suit: Suit.WAN, value: 2 }),
+    });
   });
 
   it('should execute 補槓 via gangAction: peng upgrades to gang and a replacement is drawn', () => {
@@ -274,6 +281,13 @@ describe('self-drawn kong in the discard phase (issue #9)', () => {
     expect(human.hand.some((t) => t.id === replacementTile.id)).toBe(true);
     expect(result.lastDrawnTileId).toBe(replacementTile.id);
     expect(result.state.wall.position).toBe(1);
+    // 補槓 status text still names the kong tile (七萬), not the
+    // replacement tile drawn after the kong (九筒).
+    expect(result.state.lastMeldAction).toEqual({
+      type: 'gang',
+      player: 0,
+      tile: expect.objectContaining({ suit: Suit.WAN, value: 7 }),
+    });
   });
 
   it('should do nothing when there is no self-drawn kong option', () => {
