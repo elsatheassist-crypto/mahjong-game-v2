@@ -25,7 +25,7 @@ import { AIDecision } from '../ai/base';
 import { calculateShanten } from '../ai/helpers';
 import { canWinByClaimingDiscard, checkWin } from '../core/win';
 import { Tile, Suit, isSameTile } from '../core/tile';
-import { getChiOptions, getPengOption, getGangOption, getAvailableActions, getSelfDrawnActions, MeldAction } from '../core/meld';
+import { getChiOptions, getPengOption, getGangOption, getAvailableActions, getSelfDrawnActions, canAngang, MeldAction } from '../core/meld';
 import { calculateScoreBreakdown } from '../core/score';
 
 let humanAssistAutoPlayTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -94,6 +94,7 @@ interface GameStore {
   chiActionWithOption: (option: MeldAction) => void;
   pengAction: () => void;
   gangAction: () => void;
+  gangActionWithOption: (meldAction: MeldAction) => void;
   winAction: () => void;
   confirmReveal: () => void;
   executeAITurn: () => Promise<void>;
@@ -238,6 +239,23 @@ function getCurrentSelfDrawnTile(state: GameStore): Tile | null {
   return state.state.players[0].hand.find((tile) => tile.id === state.lastDrawnTileId) ?? null;
 }
 
+/**
+ * Self-drawn kong options available to the human player in the discard phase:
+ * 暗槓 (4 identical tiles in hand) and 補槓 (already ponged + drew the 4th tile).
+ * When no drawn tile is tracked (e.g. right after claiming chi/peng), a
+ * concealed kong already in hand is still available.
+ */
+function getHumanSelfDrawnKongOptions(store: GameStore): MeldAction[] {
+  const humanPlayer = store.state.players[0];
+  const drawnTile = getCurrentSelfDrawnTile(store);
+
+  if (drawnTile) {
+    return getSelfDrawnActions(humanPlayer, drawnTile);
+  }
+
+  return canAngang(humanPlayer);
+}
+
 function executeHumanSelfDrawnKong(
   set: (state: Partial<GameStore>) => void,
   get: () => GameStore,
@@ -303,6 +321,15 @@ function executeHumanSelfDrawnKong(
     ...humanPlayer.melds.filter((meld) => meld !== oldPeng),
     meldAction.meld,
   ];
+
+  // 補槓後也要補摸一張（與暗槓／明槓相同），否則手牌會永久少一張，
+  // 槓後總牌數應為 18 張（16 張＋槓多出的 1 張），出牌後回到 17 張。
+  const drawResult = drawTile(state.wall);
+  const replacementTile = drawResult.tile;
+  if (replacementTile) {
+    updatedHand.push(replacementTile);
+  }
+
   const players = [...state.players];
 
   players[0] = {
@@ -313,6 +340,7 @@ function executeHumanSelfDrawnKong(
 
   const newState: GameState = {
     ...state,
+    wall: drawResult.wall,
     players,
     turnAction: 'discard',
     lastAction: 'gang',
@@ -326,7 +354,7 @@ function executeHumanSelfDrawnKong(
   set({
     state: newState,
     selectedTileId: null,
-    lastDrawnTileId: null,
+    lastDrawnTileId: replacementTile ? replacementTile.id : null,
   });
   syncHumanAssistAfterTransition(set, get, newState);
 }
@@ -585,6 +613,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const { state } = get();
     if (state.phase !== GamePhase.PLAYING) return;
+
+    // 出牌階段：自摸槓（暗槓／補槓）。只有唯一選項時直接執行；
+    // 有多個選項時由 UI 讓玩家選擇，再走 gangActionWithOption。
+    if (state.turnAction === 'discard') {
+      if (state.currentPlayer !== 0) return;
+      const selfDrawnActions = getHumanSelfDrawnKongOptions(get());
+      if (selfDrawnActions.length !== 1) return;
+      executeHumanSelfDrawnKong(set, get, state, selfDrawnActions[0]);
+      return;
+    }
+
     if (state.turnAction !== 'waiting') return;
     if (!state.lastDiscard || state.lastDiscardPlayer === null) return;
 
@@ -598,6 +637,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     set({ state: newState, selectedTileId: null, lastDrawnTileId: null, chiOptionSelect: [] });
     syncHumanAssistAfterTransition(set, get, newState);
+  },
+
+  gangActionWithOption: (meldAction: MeldAction) => {
+    clearPendingAssist(set);
+
+    const { state } = get();
+    if (state.phase !== GamePhase.PLAYING) return;
+    if (state.turnAction !== 'discard') return;
+    if (state.currentPlayer !== 0) return;
+
+    // 只執行當下確實可用的自摸槓選項，避免用過期選項改到手牌。
+    const selfDrawnActions = getHumanSelfDrawnKongOptions(get());
+    const selected = selfDrawnActions.find(
+      (action) =>
+        action.type === meldAction.type &&
+        action.tiles[0] &&
+        meldAction.tiles[0] &&
+        isSameTile(action.tiles[0], meldAction.tiles[0])
+    );
+    if (!selected) return;
+
+    executeHumanSelfDrawnKong(set, get, state, selected);
   },
 
   winAction: () => {
