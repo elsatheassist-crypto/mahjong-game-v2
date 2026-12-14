@@ -105,9 +105,71 @@ describe('槓上開花 scoring (issue #22)', () => {
     const names = breakdown!.details.map((d) => d.name);
     // 自摸 1 + 槓上開花 1 = 2. A gang meld breaks 平胡 eligibility
     // (win.ts requires all-chi melds), so the hand classifies as standard.
-    // Today only 自摸 1 is awarded.
     expect(names).toContain('自摸');
     expect(names).toContain('槓上開花');
     expect(breakdown!.total).toBe(2);
+  });
+
+  it('scores 槓上開花 for a win on the replacement after a claimed kong (明槓)', () => {
+    // Waiting phase: another player discarded the 4th WAN7. The human
+    // claims the kong (playerGang) and the replacement WAN3 completes
+    // the hand. playerGang now sets lastAction 'gang', which is the
+    // only untested line of the derivation.
+    const initialState = createInitialState();
+    const players = [...initialState.players];
+    const lastDiscard = kongTile();
+
+    players[0] = {
+      ...players[0],
+      hand: [
+        createTile(Suit.WAN, 1),
+        createTile(Suit.WAN, 2),
+        createTile(Suit.WAN, 4),
+        createTile(Suit.WAN, 5),
+        createTile(Suit.WAN, 6),
+        createTile(Suit.TIAO, 1),
+        createTile(Suit.TIAO, 2),
+        createTile(Suit.TIAO, 3),
+        createTile(Suit.TIAO, 4),
+        createTile(Suit.TIAO, 5),
+        createTile(Suit.TIAO, 6),
+        createTile(Suit.TONG, 5),
+        createTile(Suit.TONG, 5),
+        createTile(Suit.WAN, 7),
+        createTile(Suit.WAN, 7),
+        createTile(Suit.WAN, 7),
+      ],
+      melds: [],
+    };
+
+    useGameStore.setState({
+      state: {
+        ...initialState,
+        phase: GamePhase.PLAYING,
+        currentPlayer: 0,
+        turnAction: 'waiting',
+        lastDiscard,
+        lastDiscardPlayer: 1,
+        discardSequence: [lastDiscard],
+        wall: { tiles: [createTile(Suit.WAN, 3), ...Array.from({ length: 20 }, (_, i) => createTile(Suit.TONG, (i % 9) + 1))], position: 0 },
+        players,
+      },
+    });
+
+    useGameStore.getState().gangAction();
+    expect(useGameStore.getState().state.lastAction).toBe('gang');
+
+    useGameStore.getState().winAction();
+    expect(useGameStore.getState().state.winType).toBe('zimo');
+
+    useGameStore.getState().confirmReveal();
+    const breakdown = useGameStore.getState().state.winScoreBreakdown!;
+    const names = breakdown.details.map((d) => d.name);
+    // Final 14 hand = WAN1-2-3 (replacement completes it), WAN4-5-6,
+    // TIAO1-2-3, TIAO4-5-6, TONG5 pair + gang meld: all-sequence sets,
+    // but a gang meld still breaks 平胡, so 自摸 1 + 槓上開花 1 = 2.
+    expect(names).toContain('自摸');
+    expect(names).toContain('槓上開花');
+    expect(breakdown.total).toBe(2);
   });
 });
