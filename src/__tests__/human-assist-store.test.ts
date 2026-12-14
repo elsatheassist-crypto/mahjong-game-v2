@@ -687,7 +687,9 @@ describe("human assist store", () => {
 		expect(state.currentHint).toBeNull();
 		expect(state.state.turnAction).toBe("discard");
 		expect(state.state.lastAction).toBe("gang");
-		expect(state.lastDrawnTileId).toBeNull();
+		// 補槓後補摸一張（與暗槓／明槓相同）：手牌回到 14 張，剛補摸的牌成為 lastDrawnTileId。
+		expect(state.state.players[0].hand).toHaveLength(14);
+		expect(state.lastDrawnTileId).not.toBeNull();
 		expect(state.state.players[0].melds[0].type).toBe("gang");
 	});
 
