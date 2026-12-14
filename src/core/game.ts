@@ -1,7 +1,7 @@
-import { Tile, Suit } from './tile';
+import { Tile, Suit, isSameTile } from './tile';
 import { Wall, createWall, drawTile, drawMultipleTiles, getRemainingCount } from './wall';
 import { Player, PlayerSeat, createPlayer, addTileToHand, discardTile, sortHand } from './player';
-import { canChi, canPeng } from './meld';
+import { canChi, canPeng, MeldAction } from './meld';
 import { canWinByClaimingDiscard } from './win';
 import { ScoreBreakdown } from './score';
 
@@ -531,6 +531,75 @@ export function playerGang(
       type: 'gang',
       player: playerIndex,
       tile: state.lastDiscard!,
+    },
+  };
+}
+
+/**
+ * Perform a self-drawn kong (暗槓 or 補槓) during the discard phase:
+ * move the konged tiles out of hand into a meld, draw one replacement
+ * tile from the wall, and stay in the discard phase. Shared by the human
+ * and AI paths so every kong draws its replacement. Returns the state
+ * unchanged when the input is stale (wrong phase, or a 補槓 whose peng
+ * meld is gone).
+ */
+export function performSelfDrawnKong(
+  state: GameState,
+  playerIndex: number,
+  meldAction: MeldAction
+): GameState {
+  if (state.phase !== GamePhase.PLAYING) return state;
+  if (state.turnAction !== 'discard') return state;
+
+  const player = state.players[playerIndex];
+  let updatedPlayer: Player;
+  let lastAction: ActionType;
+
+  if (meldAction.type === 'angang') {
+    updatedPlayer = removeTilesFromHandByIds(
+      player,
+      meldAction.tiles.map((tile) => tile.id)
+    );
+    updatedPlayer = { ...updatedPlayer, melds: [...updatedPlayer.melds, meldAction.meld] };
+    lastAction = 'angang';
+  } else if (meldAction.type === 'gang' && meldAction.meld.source === 'self') {
+    const oldPeng = player.melds.find(
+      (meld) => meld.type === 'peng' && isSameTile(meld.tiles[0], meldAction.meld.tiles[0])
+    );
+    if (!oldPeng) return state;
+
+    updatedPlayer = {
+      ...player,
+      // A valid 補槓 has exactly one copy of the kong tile in hand.
+      hand: player.hand.filter((tile) => !isSameTile(tile, meldAction.tiles[0])),
+      melds: [...player.melds.filter((meld) => meld !== oldPeng), meldAction.meld],
+    };
+    lastAction = 'gang';
+  } else {
+    return state;
+  }
+
+  let wall = state.wall;
+  const drawResult = drawTile(wall);
+  if (drawResult.tile) {
+    updatedPlayer = addTileToHand(updatedPlayer, drawResult.tile);
+    wall = drawResult.wall;
+  }
+
+  const players = [...state.players];
+  players[playerIndex] = updatedPlayer;
+
+  return {
+    ...state,
+    wall,
+    players,
+    turnAction: 'discard',
+    lastAction,
+    lastMeldAction: {
+      type: 'gang',
+      player: playerIndex,
+      // Name the kong tile, not the replacement tile drawn after it.
+      tile: meldAction.tiles[0],
     },
   };
 }
