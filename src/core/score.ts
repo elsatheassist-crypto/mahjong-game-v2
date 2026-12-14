@@ -80,7 +80,8 @@ export function calculateScoreBreakdown(
     }
   }
 
-  if (specialType === 'zimo') {
+  // A kong-replacement win is self-drawn by definition, so 槓上開花 also scores 自摸.
+  if (specialType === 'zimo' || specialType === 'gangshanghua') {
     details.push({ name: '自摸', tai: 1, type: 'zimo' });
   }
   if (winType === 'menqing') {
