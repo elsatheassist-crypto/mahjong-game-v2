@@ -14,6 +14,7 @@ import {
   playerChi,
   playerPeng,
   playerGang,
+  performSelfDrawnKong,
   compensateFlowers,
   checkFlowerWin,
   getRemainingTiles,
@@ -262,94 +263,12 @@ function executeHumanSelfDrawnKong(
   state: GameState,
   meldAction: MeldAction
 ): void {
-  const humanPlayer = state.players[0];
+  const newState = performSelfDrawnKong(state, 0, meldAction);
+  if (newState === state) return;
 
-  if (meldAction.type === 'angang') {
-    const tileIdsToRemove = new Set(meldAction.tiles.map((tile) => tile.id));
-    const updatedHand = humanPlayer.hand.filter((tile) => !tileIdsToRemove.has(tile.id));
-    const updatedMelds = [...humanPlayer.melds, meldAction.meld];
-    const drawResult = drawTile(state.wall);
-    const players = [...state.players];
-    const replacementTile = drawResult.tile;
-
-    if (replacementTile) {
-      updatedHand.push(replacementTile);
-    }
-
-    players[0] = {
-      ...humanPlayer,
-      hand: updatedHand,
-      melds: updatedMelds,
-    };
-
-    const newState: GameState = {
-      ...state,
-      wall: drawResult.wall,
-      players,
-      turnAction: 'discard',
-      lastAction: 'angang',
-      lastMeldAction: {
-        type: 'gang',
-        player: 0,
-        // Status text must name the kong tile, not the replacement tile
-        // drawn after the kong (e.g. 暗槓五萬, not the 四筒 drawn next).
-        tile: meldAction.tiles[0],
-      },
-    };
-
-    set({
-      state: newState,
-      selectedTileId: null,
-      lastDrawnTileId: replacementTile ? replacementTile.id : null,
-    });
-    syncHumanAssistAfterTransition(set, get, newState);
-    return;
-  }
-
-  const drawnTileId = get().lastDrawnTileId;
-  const drawnTile = humanPlayer.hand.find((tile) => tile.id === drawnTileId) ?? meldAction.tiles[0];
-  const oldPeng = humanPlayer.melds.find(
-    (meld) => meld.type === 'peng' && isSameTile(meld.tiles[0], drawnTile)
-  );
-
-  if (!oldPeng) {
-    return;
-  }
-
-  const updatedHand = humanPlayer.hand.filter((tile) => tile.id !== drawnTile.id);
-  const updatedMelds = [
-    ...humanPlayer.melds.filter((meld) => meld !== oldPeng),
-    meldAction.meld,
-  ];
-
-  // 補槓後也要補摸一張（與暗槓／明槓相同），否則手牌會永久少一張，
-  // 槓後總牌數應為 18 張（16 張＋槓多出的 1 張），出牌後回到 17 張。
-  const drawResult = drawTile(state.wall);
-  const replacementTile = drawResult.tile;
-  if (replacementTile) {
-    updatedHand.push(replacementTile);
-  }
-
-  const players = [...state.players];
-
-  players[0] = {
-    ...humanPlayer,
-    hand: updatedHand,
-    melds: updatedMelds,
-  };
-
-  const newState: GameState = {
-    ...state,
-    wall: drawResult.wall,
-    players,
-    turnAction: 'discard',
-    lastAction: 'gang',
-    lastMeldAction: {
-      type: 'gang',
-      player: 0,
-      tile: drawnTile,
-    },
-  };
+  // The replacement tile is the only hand tile the kong added.
+  const previousIds = new Set(state.players[0].hand.map((tile) => tile.id));
+  const replacementTile = newState.players[0].hand.find((tile) => !previousIds.has(tile.id));
 
   set({
     state: newState,
@@ -1341,92 +1260,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
             clearPendingAssist(set);
             set({ state: winState, isAITurn: false });
             return;
-          } else if (meldAction.type === 'angang') {
-            // Execute angang (concealed kong): remove 4 tiles from hand, add meld, draw replacement tile
-            // For angang, no existing meld to replace - just add new meld
-            let wall = newState.wall;
-            const players = [...newState.players];
-            const player = players[newState.currentPlayer];
-
-            const tileIdsToRemove = meldAction.tiles.map(t => t.id);
-            const updatedHand = player.hand.filter(t => !tileIdsToRemove.includes(t.id));
-
-            const updatedMelds = [...player.melds, meldAction.meld];
-
-            const drawResult = drawTile(wall);
-            if (drawResult.tile) {
-              updatedHand.push(drawResult.tile);
-              wall = drawResult.wall;
-            }
-
-            players[newState.currentPlayer] = {
-              ...player,
-              hand: updatedHand,
-              melds: updatedMelds,
-            };
-
-            const meldState: GameState = {
-              ...newState,
-              wall,
-              players,
-              turnAction: 'discard',
-              lastAction: meldAction.type,
-              lastMeldAction: {
-                type: 'gang',
-                player: newState.currentPlayer,
-                // Name the kong tile, not the replacement tile drawn after it.
-                tile: meldAction.tiles[0],
-              },
-            };
-
-            set({ state: meldState });
-            setTimeout(() => get().executeAITurn(), 800);
-            return;
-          } else if (meldAction.type === 'gang' && meldAction.meld.source === 'self') {
-            // Upgrade peng to gang (補槓): replace existing peng with gang
-            // The meldAction.meld.tiles = [...oldPeng.tiles, drawnTile] = 4 tiles
-            // We must remove the old peng AND add the new gang
-            const players = [...newState.players];
-            const player = players[newState.currentPlayer];
-
-            // Find and remove the old peng meld that matches the drawn tile
-            const oldPeng = player.melds.find(
-              m => m.type === 'peng' && isSameTile(m.tiles[0], drawnTile!)
-            );
-            if (!oldPeng) {
-              console.error('[ERROR] Upgrade peng to gang but no matching peng found');
-              return;
-            }
-
-            // Remove the drawn tile from hand (it was already added to hand in draw phase)
-            const updatedHand = player.hand.filter(t => t.id !== drawnTile!.id);
-
-            // Remove old peng meld, add new gang meld
-            const updatedMelds = [
-              ...player.melds.filter(m => m !== oldPeng),
-              meldAction.meld,
-            ];
-
-            // 補槓：補完後要摸牌，但補槓本身就是摸牌後的動作，已經在 hand 裡了
-            // 不需要再補一張，直接進入丢牌階段
-            players[newState.currentPlayer] = {
-              ...player,
-              hand: updatedHand,
-              melds: updatedMelds,
-            };
-
-            const meldState: GameState = {
-              ...newState,
-              players,
-              turnAction: 'discard',
-              lastAction: 'gang',
-              lastMeldAction: {
-                type: 'gang',
-                player: newState.currentPlayer,
-                tile: drawnTile!,
-              },
-            };
-
+          } else if (
+            meldAction.type === 'angang' ||
+            (meldAction.type === 'gang' && meldAction.meld.source === 'self')
+          ) {
+            // Self-drawn kong (暗槓/補槓) and its replacement draw
+            const meldState = performSelfDrawnKong(newState, newState.currentPlayer, meldAction);
             set({ state: meldState });
             setTimeout(() => get().executeAITurn(), 800);
             return;
