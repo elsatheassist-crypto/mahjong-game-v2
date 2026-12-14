@@ -103,11 +103,12 @@ describe('槓上開花 scoring (issue #22)', () => {
     const breakdown = useGameStore.getState().state.winScoreBreakdown;
     expect(breakdown).toBeDefined();
     const names = breakdown!.details.map((d) => d.name);
-    // 自摸 1 + 槓上開花 1 = 2. A gang meld breaks 平胡 eligibility
-    // (win.ts requires all-chi melds), so the hand classifies as standard.
+    // 基本胡 1 + 自摸 1 + 槓上開花 1 = 3 (issue #10 adds the base tai).
+    // A gang meld breaks 平胡 eligibility (win.ts requires all-chi
+    // melds), so the hand classifies as standard and takes the base.
     expect(names).toContain('自摸');
     expect(names).toContain('槓上開花');
-    expect(breakdown!.total).toBe(2);
+    expect(breakdown!.total).toBe(3);
   });
 
   it('scores 槓上開花 for a win on the replacement after a claimed kong (明槓)', () => {
@@ -167,9 +168,10 @@ describe('槓上開花 scoring (issue #22)', () => {
     const names = breakdown.details.map((d) => d.name);
     // Final 14 hand = WAN1-2-3 (replacement completes it), WAN4-5-6,
     // TIAO1-2-3, TIAO4-5-6, TONG5 pair + gang meld: all-sequence sets,
-    // but a gang meld still breaks 平胡, so 自摸 1 + 槓上開花 1 = 2.
+    // but a gang meld still breaks 平胡, so the hand is standard:
+    // 基本胡 1 + 自摸 1 + 槓上開花 1 = 3 (issue #10 adds the base tai).
     expect(names).toContain('自摸');
     expect(names).toContain('槓上開花');
-    expect(breakdown.total).toBe(2);
+    expect(breakdown.total).toBe(3);
   });
 });

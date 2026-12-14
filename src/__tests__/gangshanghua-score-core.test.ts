@@ -55,15 +55,15 @@ describe('calculateScoreBreakdown special types (issue #22)', () => {
     expect(total).toBeGreaterThanOrEqual(2);
   });
 
-  it("scores 'zimo' alone as exactly 自摸 1", () => {
+  it("scores 'zimo' with the base tai: 自摸 1 + 基本胡 1 (issue #10)", () => {
     const { details, total } = calculateScoreBreakdown(hand, melds, 'zimo');
-    expect(details.map((d) => d.name)).toEqual(['自摸']);
-    expect(total).toBe(1);
+    expect(details.map((d) => d.name)).toEqual(['自摸', '基本胡']);
+    expect(total).toBe(2);
   });
 
-  it('scores a hand without specialType unchanged', () => {
+  it('scores a hand without specialType at the base tai (issue #10)', () => {
     const { details, total } = calculateScoreBreakdown(hand, melds);
-    expect(details).toEqual([{ name: '基本胡', tai: 0, type: 'standard' }]);
-    expect(total).toBe(0);
+    expect(details).toEqual([{ name: '基本胡', tai: 1, type: 'standard' }]);
+    expect(total).toBe(1);
   });
 });

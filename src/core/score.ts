@@ -90,6 +90,9 @@ export function calculateScoreBreakdown(
   if (winType === 'pinghu') {
     details.push({ name: '平胡', tai: 1, type: 'pinghu' });
   }
+  if (winType === 'standard') {
+    details.push({ name: '基本胡', tai: 1, type: 'standard' });
+  }
   if (specialType === 'haidilaoyue') {
     details.push({ name: '海底撈月', tai: 1, type: 'haidilaoyue' });
   }
@@ -101,10 +104,6 @@ export function calculateScoreBreakdown(
   }
   if (specialType === 'qiangganghu') {
     details.push({ name: '搶槓胡', tai: 1, type: 'qiangganghu' });
-  }
-
-  if (details.length === 0) {
-    details.push({ name: '基本胡', tai: 0, type: 'standard' });
   }
 
   const total = details.reduce((sum, d) => sum + d.tai, 0);
