@@ -103,9 +103,11 @@ describe('槓上開花 scoring (issue #22)', () => {
     const breakdown = useGameStore.getState().state.winScoreBreakdown;
     expect(breakdown).toBeDefined();
     const names = breakdown!.details.map((d) => d.name);
-    // 平胡 1 + 自摸 1 + 槓上開花 1 = 3. Today only 平胡 + 自摸 = 2.
+    // 自摸 1 + 槓上開花 1 = 2. A gang meld breaks 平胡 eligibility
+    // (win.ts requires all-chi melds), so the hand classifies as standard.
+    // Today only 自摸 1 is awarded.
     expect(names).toContain('自摸');
     expect(names).toContain('槓上開花');
-    expect(breakdown!.total).toBe(3);
+    expect(breakdown!.total).toBe(2);
   });
 });
