@@ -600,8 +600,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     if (state.winner !== null) {
       const winner = players[state.winner];
-      const winType = state.winType === 'zimo' ? 'zimo' : undefined;
-      const scoreResult = calculateScoreBreakdown(winner.hand, winner.melds, winType);
+      // The kong replacement tile is the only self-draw between a kong and
+      // the player's discard, so a kong lastAction at a zimo win is 槓上開花.
+      const isKongReplacementWin =
+        state.lastAction === 'angang' || state.lastAction === 'gang';
+      const specialType =
+        state.winType === 'zimo' ? (isKongReplacementWin ? 'gangshanghua' : 'zimo') : undefined;
+      const scoreResult = calculateScoreBreakdown(winner.hand, winner.melds, specialType);
       finalBreakdown = scoreResult;
 
       players[state.winner] = {

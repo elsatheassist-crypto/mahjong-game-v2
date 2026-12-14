@@ -524,6 +524,7 @@ export function playerGang(
     players,
     currentPlayer: playerIndex,
     turnAction: 'discard',
+    lastAction: 'gang',
     lastDiscard: null,
     lastDiscardPlayer: null,
     discardSequence: state.discardSequence.slice(0, -1),
