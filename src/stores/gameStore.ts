@@ -1266,6 +1266,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
           ) {
             // Self-drawn kong (暗槓/補槓) and its replacement draw
             const meldState = performSelfDrawnKong(newState, newState.currentPlayer, meldAction);
+
+            // 槓上開花: the replacement tile may complete the hand
+            const postKongPlayer = meldState.players[meldState.currentPlayer];
+            const kongWinResult = checkWin(postKongPlayer.hand, postKongPlayer.melds);
+            if (kongWinResult.isWin) {
+              const winState = setWinner(meldState, meldState.currentPlayer, 'zimo');
+              clearPendingAssist(set);
+              set({ state: winState, isAITurn: false });
+              return;
+            }
+
             set({ state: meldState });
             setTimeout(() => get().executeAITurn(), 800);
             return;

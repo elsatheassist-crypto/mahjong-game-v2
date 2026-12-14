@@ -105,9 +105,13 @@ describe('AI 槓上開花 (issue #21)', () => {
     const result = useGameStore.getState();
     // The replacement WAN3 completes three WAN1-2-3 sets plus a pair,
     // with the WAN7 gang meld: 14 hand + 4 meld = 18 tiles. The AI must
-    // win immediately instead of discarding the completing tile.
+    // win immediately instead of discarding the completing tile. Every
+    // win exit ends at REVEAL; confirmReveal reaches GAME_OVER.
     expect(result.state.winner).toBe(1);
     expect(result.state.winType).toBe('zimo');
-    expect(result.state.phase).toBe(GamePhase.GAME_OVER);
+    expect(result.state.phase).toBe(GamePhase.REVEAL);
+
+    useGameStore.getState().confirmReveal();
+    expect(useGameStore.getState().state.phase).toBe(GamePhase.GAME_OVER);
   });
 });
