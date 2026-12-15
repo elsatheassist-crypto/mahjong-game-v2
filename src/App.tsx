@@ -151,10 +151,12 @@ function App() {
       return checkWin(humanPlayer.hand, humanPlayer.melds).isWin;
     }
     if (totalTiles === 18) {
-      for (const tile of humanPlayer.hand) {
-        const testHand = humanPlayer.hand.filter(t => t.id !== tile.id);
-        if (checkWin(testHand, humanPlayer.melds).isWin) return true;
-      }
+      // A 18-tile total in the discard phase means exactly one gang, and
+      // checkWin already expects 17 + gangCount tiles — the hand itself
+      // is the winning hand, so check it directly. Removing a tile first
+      // (the old loop) always failed: 17 ≠ expectedTiles for a gang hand,
+      // so the 自摸胡 button never appeared after a kong.
+      return checkWin(humanPlayer.hand, humanPlayer.melds).isWin;
     }
     return false;
   }, [state.phase, isHumanDiscardPhase, humanPlayer.hand, humanPlayer.melds]);
