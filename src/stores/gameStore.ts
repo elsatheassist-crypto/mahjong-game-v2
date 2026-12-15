@@ -620,8 +620,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
 
-    // A ron needs the claimed discard to actually complete the hand.
-    if (!state.lastDiscard) return;
+    // A ron happens only in the waiting phase, off another player's
+    // discard, and only when that discard completes the hand.
+    if (state.turnAction !== 'waiting') return;
+    if (!state.lastDiscard || state.lastDiscardPlayer === 0) return;
     if (!canWinByClaimingDiscard(state.players[0].hand, state.players[0].melds, state.lastDiscard)) {
       return;
     }
@@ -1016,7 +1018,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const lastDiscard = state.lastDiscard;
     const lastDiscardPlayer = state.lastDiscardPlayer;
-    if (!lastDiscard || lastDiscardPlayer === null) {
+    // A claim is only possible off ANOTHER player's discard; the human's
+    // own discard (the ~100ms window before passAction) offers nothing.
+    if (!lastDiscard || lastDiscardPlayer === null || lastDiscardPlayer === 0) {
       set({ isHintLoading: false, currentHint: null });
       return;
     }
@@ -1588,10 +1592,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
             return;
           } else if (meldAction.type === 'peng') {
             const handTileIds = meldAction.tiles.map(t => t.id);
-            newState = playerPeng(state, state.currentPlayer, handTileIds, meldAction.meld.tiles);
+            newState = playerPeng(fresh, fresh.currentPlayer, handTileIds, meldAction.meld.tiles);
           } else if (meldAction.type === 'gang') {
             const handTileIds = meldAction.tiles.map(t => t.id);
-            newState = playerGang(state, state.currentPlayer, handTileIds, meldAction.meld.tiles);
+            newState = playerGang(fresh, fresh.currentPlayer, handTileIds, meldAction.meld.tiles);
 
             // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a
             // draw like any other and may complete the flower win.
@@ -1604,9 +1608,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
             }
           } else if (meldAction.type === 'chi') {
             const handTileIds = meldAction.tiles.map(t => t.id);
-            newState = playerChi(state, state.currentPlayer, handTileIds, meldAction.meld.tiles);
+            newState = playerChi(fresh, fresh.currentPlayer, handTileIds, meldAction.meld.tiles);
           } else {
-            newState = skipAction(state);
+            newState = skipAction(fresh);
           }
 
           // Win check after forming a meld from a discard. Only a kong

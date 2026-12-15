@@ -830,15 +830,9 @@ function App() {
                     槓{selfDrawnKongOptions.length > 1 ? getTileLabel(option.tiles[0]) : ''}
                   </button>
                 ))}
-                {canZimo && (
-                  <button
-                    onClick={handlePass}
-                    disabled={isAITurn}
-                    className="px-6 py-2 rounded-lg font-bold text-white bg-gray-600 hover:bg-gray-700 disabled:opacity50 disabled:cursor-not-allowed"
-                  >
-                    過
-                  </button>
-                )}
+                {/* No 過 button here: declining a zimo is just discarding
+                    manually, and passAction only applies to waiting-phase
+                    claims (it used to desync the game from this row). */}
               </>
             ) : (
               <div className="text-white/50 text-sm">等待中...</div>
