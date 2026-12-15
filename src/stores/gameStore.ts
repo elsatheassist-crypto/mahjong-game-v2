@@ -438,8 +438,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   passAction: () => {
-    clearPendingAssist(set);
     const { state } = get();
+    // 過 only declines a pending claim. Outside the waiting phase there
+    // is nothing to pass and skipAction would walk the turn on a stale
+    // discard.
+    if (state.turnAction !== 'waiting') return;
+
+    clearPendingAssist(set);
     const newState = skipAction(state);
 
     // 檢查是否需要進入流局（鐵八墩規則：剩餘牌數 <= 16 張時流局）

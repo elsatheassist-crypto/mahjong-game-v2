@@ -209,8 +209,13 @@ function App() {
   }, [selectedTileId, isHumanDiscardPhase, discardTile]);
 
   const handlePass = useCallback(() => {
-    passAction();
-  }, [passAction]);
+    // 過 only declines a pending claim. In the discard phase the button
+    // next to 自摸胡 declines the win — a no-op; the player discards
+    // manually.
+    if (isHumanWaitingPhase) {
+      passAction();
+    }
+  }, [isHumanWaitingPhase, passAction]);
 
   const handleChi = useCallback(() => {
     chiAction();
