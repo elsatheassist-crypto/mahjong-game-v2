@@ -18,6 +18,7 @@ import {
   compensateFlowers,
   checkFlowerWin,
   getRemainingTiles,
+  hasPendingSelfDrawnTile,
 } from '../core/game';
 import { drawTile } from '../core/wall';
 import { createAI } from '../ai';
@@ -263,8 +264,16 @@ function executeHumanSelfDrawnKong(
   state: GameState,
   meldAction: MeldAction
 ): void {
-  const newState = performSelfDrawnKong(state, 0, meldAction);
+  let newState = performSelfDrawnKong(state, 0, meldAction);
   if (newState === state) return;
+
+  // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a draw
+  // like any other and may complete the flower win.
+  const flowerWinResult = checkFlowerWin(newState);
+  if (flowerWinResult.winner !== null) {
+    newState = setWinner(newState, flowerWinResult.winner, 'flower');
+    clearPendingAssist(set);
+  }
 
   // The replacement tile is the only hand tile the kong added.
   const previousIds = new Set(state.players[0].hand.map((tile) => tile.id));
@@ -437,8 +446,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   passAction: () => {
-    clearPendingAssist(set);
     const { state } = get();
+    // 過 only declines a pending claim. Outside the waiting phase there
+    // is nothing to pass and skipAction would walk the turn on a stale
+    // discard.
+    if (state.turnAction !== 'waiting') return;
+
+    clearPendingAssist(set);
     const newState = skipAction(state);
 
     // 檢查是否需要進入流局（鐵八墩規則：剩餘牌數 <= 16 張時流局）
@@ -552,7 +566,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!gangOption) return;
 
     const handTileIds = gangOption.tiles.map((t: Tile) => t.id);
-    const newState = playerGang(state, 0, handTileIds, gangOption.meld.tiles);
+    let newState = playerGang(state, 0, handTileIds, gangOption.meld.tiles);
+
+    // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a draw
+    // like any other and may complete the flower win.
+    const flowerWinResult = checkFlowerWin(newState);
+    if (flowerWinResult.winner !== null) {
+      newState = setWinner(newState, flowerWinResult.winner, 'flower');
+      clearPendingAssist(set);
+    }
 
     set({ state: newState, selectedTileId: null, lastDrawnTileId: null, chiOptionSelect: [] });
     syncHumanAssistAfterTransition(set, get, newState);
@@ -586,8 +608,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { state } = get();
     if (state.phase !== GamePhase.PLAYING) return;
 
-    const winType = state.turnAction === 'discard' ? 'zimo' : 'dianpao';
-    const newState = setWinner(state, 0, winType);
+    if (state.turnAction === 'discard') {
+      // A zimo needs a pending self-drawn tile (own draw or kong
+      // replacement). After claiming chi/peng the hand may be complete,
+      // but the completing tile came from a discard — no win here
+      // (issue #31); the player simply discards.
+      if (!hasPendingSelfDrawnTile(state)) return;
+      if (!checkWin(state.players[0].hand, state.players[0].melds).isWin) return;
+      const newState = setWinner(state, 0, 'zimo');
+      set({ state: newState, selectedTileId: null });
+      return;
+    }
+
+    // A ron happens only in the waiting phase, off another player's
+    // discard, and only when that discard completes the hand.
+    if (state.turnAction !== 'waiting') return;
+    if (!state.lastDiscard || state.lastDiscardPlayer === 0) return;
+    if (!canWinByClaimingDiscard(state.players[0].hand, state.players[0].melds, state.lastDiscard)) {
+      return;
+    }
+
+    const newState = setWinner(state, 0, 'dianpao');
     set({ state: newState, selectedTileId: null });
   },
 
@@ -605,8 +646,25 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const isKongReplacementWin =
         state.lastAction === 'angang' || state.lastAction === 'gang';
       const specialType =
-        state.winType === 'zimo' ? (isKongReplacementWin ? 'gangshanghua' : 'zimo') : undefined;
-      const scoreResult = calculateScoreBreakdown(winner.hand, winner.melds, specialType);
+        state.winType === 'flower'
+          ? 'flower'
+          : state.winType === 'zimo'
+            ? (isKongReplacementWin ? 'gangshanghua' : 'zimo')
+            : undefined;
+      // For a ron the claimed tile is still state.lastDiscard and never
+      // entered the winner's hand, but it is part of the winning shape —
+      // score the full claimed hand. Flower wins keep the hand as-is:
+      // they score from the flower area and skip the shape gate.
+      const scoringHand =
+        state.winType === 'dianpao' && state.lastDiscard
+          ? [...winner.hand, state.lastDiscard]
+          : winner.hand;
+      const scoreResult = calculateScoreBreakdown(
+        scoringHand,
+        winner.melds,
+        specialType,
+        winner.flowers.length,
+      );
       finalBreakdown = scoreResult;
 
       players[state.winner] = {
@@ -820,7 +878,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       };
 
     const winResult = checkWin(humanPlayer.hand, humanPlayer.melds);
-    if (winResult.isWin) {
+    // Only hint a zimo when a self-drawn tile is pending; a complete
+    // hand right after a claim is not a zimo (issue #31).
+    if (winResult.isWin && hasPendingSelfDrawnTile(state)) {
       clearHumanAssistAutoPlayTimeout();
       const zimoTurnId = `${state.turnAction}-${state.currentPlayer}-${Date.now()}-${Math.random()}`;
 
@@ -958,7 +1018,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const lastDiscard = state.lastDiscard;
     const lastDiscardPlayer = state.lastDiscardPlayer;
-    if (!lastDiscard || lastDiscardPlayer === null) {
+    // A claim is only possible off ANOTHER player's discard; the human's
+    // own discard (the ~100ms window before passAction) offers nothing.
+    if (!lastDiscard || lastDiscardPlayer === null || lastDiscardPlayer === 0) {
       set({ isHintLoading: false, currentHint: null });
       return;
     }
@@ -1272,6 +1334,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
             // Self-drawn kong (暗槓/補槓) and its replacement draw
             const meldState = performSelfDrawnKong(newState, newState.currentPlayer, meldAction);
 
+            // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a
+            // draw like any other and may complete the flower win.
+            const flowerWinResult = checkFlowerWin(meldState);
+            if (flowerWinResult.winner !== null) {
+              const winState = setWinner(meldState, flowerWinResult.winner, 'flower');
+              clearPendingAssist(set);
+              set({ state: winState, isAITurn: false });
+              return;
+            }
+
             // 槓上開花: the replacement tile may complete the hand
             const postKongPlayer = meldState.players[meldState.currentPlayer];
             const kongWinResult = checkWin(postKongPlayer.hand, postKongPlayer.melds);
@@ -1453,8 +1525,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
   } else if (state.turnAction === 'waiting') {
       const aiPlayer = getCurrentPlayer(state);
-      const canWin = canWinByClaimingDiscard(aiPlayer.hand, aiPlayer.melds, state.lastDiscard!);
-      const availableActions = getAvailableActions(aiPlayer, state.lastDiscard!, state.players[state.lastDiscardPlayer!].id, aiPlayer.id, canWin);
+      // A player can never claim their own discard: treat it as no
+      // available actions so the empty path below advances the turn
+      // without ever evaluating the discarder's own tile.
+      const isOwnDiscard = state.currentPlayer === state.lastDiscardPlayer;
+      const canWin = isOwnDiscard
+        ? false
+        : canWinByClaimingDiscard(aiPlayer.hand, aiPlayer.melds, state.lastDiscard!);
+      const availableActions = isOwnDiscard
+        ? []
+        : getAvailableActions(aiPlayer, state.lastDiscard!, state.players[state.lastDiscardPlayer!].id, aiPlayer.id, canWin);
 
       if (availableActions.length > 0) {
         let decision: AIDecision;
@@ -1485,31 +1565,60 @@ export const useGameStore = create<GameStore>((set, get) => ({
           decision = await ai.decideMeld(aiPlayer, availableActions, state);
         }
 
+        // The decision resolved onto the snapshot captured at entry. If
+        // the game moved on while the AI was thinking, abandon it instead
+        // of set()ing the stale state over the fresh one (the discard-LLM
+        // path re-reads the same way).
+        const fresh = get().state;
+        if (
+          fresh.turnAction !== 'waiting' ||
+          fresh.currentPlayer !== state.currentPlayer ||
+          fresh.lastDiscard?.id !== state.lastDiscard?.id
+        ) {
+          if (fresh.phase !== GamePhase.PLAYING || fresh.currentPlayer === 0) {
+            set({ isAITurn: false });
+          }
+          return;
+        }
+
         if (decision.action === 'meld' && decision.meldAction) {
           let newState: GameState;
           const meldAction = decision.meldAction;
 
           if (meldAction.type === 'hu') {
-            newState = setWinner(state, state.currentPlayer, 'dianpao');
+            newState = setWinner(fresh, fresh.currentPlayer, 'dianpao');
             clearPendingAssist(set);
             set({ state: newState, isAITurn: false });
             return;
           } else if (meldAction.type === 'peng') {
             const handTileIds = meldAction.tiles.map(t => t.id);
-            newState = playerPeng(state, state.currentPlayer, handTileIds, meldAction.meld.tiles);
+            newState = playerPeng(fresh, fresh.currentPlayer, handTileIds, meldAction.meld.tiles);
           } else if (meldAction.type === 'gang') {
             const handTileIds = meldAction.tiles.map(t => t.id);
-            newState = playerGang(state, state.currentPlayer, handTileIds, meldAction.meld.tiles);
+            newState = playerGang(fresh, fresh.currentPlayer, handTileIds, meldAction.meld.tiles);
+
+            // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a
+            // draw like any other and may complete the flower win.
+            const flowerWinResult = checkFlowerWin(newState);
+            if (flowerWinResult.winner !== null) {
+              newState = setWinner(newState, flowerWinResult.winner, 'flower');
+              clearPendingAssist(set);
+              set({ state: newState, isAITurn: false });
+              return;
+            }
           } else if (meldAction.type === 'chi') {
             const handTileIds = meldAction.tiles.map(t => t.id);
-            newState = playerChi(state, state.currentPlayer, handTileIds, meldAction.meld.tiles);
+            newState = playerChi(fresh, fresh.currentPlayer, handTileIds, meldAction.meld.tiles);
           } else {
-            newState = skipAction(state);
+            newState = skipAction(fresh);
           }
 
-          // Bug fix: check for win after forming meld from discard (peng/chi/gang).
-          // This handles the case where forming a meld completes a winning hand.
-          if (meldAction.type === 'peng' || meldAction.type === 'gang' || meldAction.type === 'chi') {
+          // Win check after forming a meld from a discard. Only a kong
+          // leaves a pending self-drawn tile (its replacement draw), so
+          // only a kong can produce a legitimate 槓上開花 here. After
+          // peng/chi the hand may be complete, but the completing tile
+          // came from a discard — the player must discard (issue #31).
+          if (hasPendingSelfDrawnTile(newState)) {
             const afterMeldPlayer = newState.players[newState.currentPlayer];
             const winResult = checkWin(afterMeldPlayer.hand, afterMeldPlayer.melds);
             if (winResult.isWin) {

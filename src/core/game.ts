@@ -400,6 +400,7 @@ export function playerChi(
   if (state.phase !== GamePhase.PLAYING) return state;
   if (state.turnAction !== 'waiting') return state;
   if (!state.lastDiscard || state.lastDiscardPlayer === null) return state;
+  if (playerIndex === state.lastDiscardPlayer) return state;
 
   const players = [...state.players];
   const player = players[playerIndex];
@@ -421,6 +422,7 @@ export function playerChi(
     players,
     currentPlayer: playerIndex,
     turnAction: 'discard',
+    lastAction: 'chi',
     lastDiscard: null,
     lastDiscardPlayer: null,
     discardSequence: state.discardSequence.slice(0, -1),
@@ -446,6 +448,7 @@ export function playerPeng(
   if (state.phase !== GamePhase.PLAYING) return state;
   if (state.turnAction !== 'waiting') return state;
   if (!state.lastDiscard || state.lastDiscardPlayer === null) return state;
+  if (playerIndex === state.lastDiscardPlayer) return state;
 
   const players = [...state.players];
   const player = players[playerIndex];
@@ -467,6 +470,7 @@ export function playerPeng(
     players,
     currentPlayer: playerIndex,
     turnAction: 'discard',
+    lastAction: 'peng',
     lastDiscard: null,
     lastDiscardPlayer: null,
     discardSequence: state.discardSequence.slice(0, -1),
@@ -493,6 +497,7 @@ export function playerGang(
   if (state.phase !== GamePhase.PLAYING) return state;
   if (state.turnAction !== 'waiting') return state;
   if (!state.lastDiscard || state.lastDiscardPlayer === null) return state;
+  if (playerIndex === state.lastDiscardPlayer) return state;
 
   let wall = state.wall;
   const players = [...state.players];
@@ -518,7 +523,7 @@ export function playerGang(
 
   players[playerIndex] = updatedPlayer;
 
-  return {
+  const newState: GameState = {
     ...state,
     wall,
     players,
@@ -534,6 +539,13 @@ export function playerGang(
       tile: state.lastDiscard!,
     },
   };
+
+  // A flower as the kong replacement must be compensated like any other
+  // draw, or it sits in the hand and the player can never win again.
+  if (drawResult.tile?.suit === Suit.FLOWER) {
+    return compensateFlowers(newState);
+  }
+  return newState;
 }
 
 /**
@@ -590,7 +602,7 @@ export function performSelfDrawnKong(
   const players = [...state.players];
   players[playerIndex] = updatedPlayer;
 
-  return {
+  const newState: GameState = {
     ...state,
     wall,
     players,
@@ -603,4 +615,22 @@ export function performSelfDrawnKong(
       tile: meldAction.tiles[0],
     },
   };
+
+  // A flower as the kong replacement must be compensated like any other
+  // draw, or it sits in the hand and the player can never win again.
+  if (drawResult.tile?.suit === Suit.FLOWER) {
+    return compensateFlowers(newState);
+  }
+  return newState;
+}
+
+/**
+ * Whether a self-drawn tile is currently pending for the current player:
+ * right after their own draw, or right after a kong's replacement draw.
+ * A zimo may only be declared while this holds — after claiming chi/peng
+ * the completing tile came from a discard (a ron, or nothing), never a
+ * self-draw, so declaring zimo there would award the 自摸 tai wrongly.
+ */
+export function hasPendingSelfDrawnTile(state: GameState): boolean {
+  return state.lastAction === 'draw' || state.lastAction === 'angang' || state.lastAction === 'gang';
 }

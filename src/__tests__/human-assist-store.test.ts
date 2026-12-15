@@ -149,6 +149,9 @@ function createWinningDiscardState(): GameState {
 		phase: GamePhase.PLAYING,
 		currentPlayer: 0,
 		turnAction: "discard",
+		// The hand is complete because the human just drew the winning
+		// tile — the fact a zimo declaration requires (issue #31).
+		lastAction: "draw",
 		players: [
 			{
 				...createInitialState().players[0],
