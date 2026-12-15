@@ -264,8 +264,16 @@ function executeHumanSelfDrawnKong(
   state: GameState,
   meldAction: MeldAction
 ): void {
-  const newState = performSelfDrawnKong(state, 0, meldAction);
+  let newState = performSelfDrawnKong(state, 0, meldAction);
   if (newState === state) return;
+
+  // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a draw
+  // like any other and may complete the flower win.
+  const flowerWinResult = checkFlowerWin(newState);
+  if (flowerWinResult.winner !== null) {
+    newState = setWinner(newState, flowerWinResult.winner, 'flower');
+    clearPendingAssist(set);
+  }
 
   // The replacement tile is the only hand tile the kong added.
   const previousIds = new Set(state.players[0].hand.map((tile) => tile.id));
@@ -558,7 +566,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!gangOption) return;
 
     const handTileIds = gangOption.tiles.map((t: Tile) => t.id);
-    const newState = playerGang(state, 0, handTileIds, gangOption.meld.tiles);
+    let newState = playerGang(state, 0, handTileIds, gangOption.meld.tiles);
+
+    // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a draw
+    // like any other and may complete the flower win.
+    const flowerWinResult = checkFlowerWin(newState);
+    if (flowerWinResult.winner !== null) {
+      newState = setWinner(newState, flowerWinResult.winner, 'flower');
+      clearPendingAssist(set);
+    }
 
     set({ state: newState, selectedTileId: null, lastDrawnTileId: null, chiOptionSelect: [] });
     syncHumanAssistAfterTransition(set, get, newState);
@@ -1307,6 +1323,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
             // Self-drawn kong (暗槓/補槓) and its replacement draw
             const meldState = performSelfDrawnKong(newState, newState.currentPlayer, meldAction);
 
+            // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a
+            // draw like any other and may complete the flower win.
+            const flowerWinResult = checkFlowerWin(meldState);
+            if (flowerWinResult.winner !== null) {
+              const winState = setWinner(meldState, flowerWinResult.winner, 'flower');
+              clearPendingAssist(set);
+              set({ state: winState, isAITurn: false });
+              return;
+            }
+
             // 槓上開花: the replacement tile may complete the hand
             const postKongPlayer = meldState.players[meldState.currentPlayer];
             const kongWinResult = checkWin(postKongPlayer.hand, postKongPlayer.melds);
@@ -1559,6 +1585,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
           } else if (meldAction.type === 'gang') {
             const handTileIds = meldAction.tiles.map(t => t.id);
             newState = playerGang(state, state.currentPlayer, handTileIds, meldAction.meld.tiles);
+
+            // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a
+            // draw like any other and may complete the flower win.
+            const flowerWinResult = checkFlowerWin(newState);
+            if (flowerWinResult.winner !== null) {
+              newState = setWinner(newState, flowerWinResult.winner, 'flower');
+              clearPendingAssist(set);
+              set({ state: newState, isAITurn: false });
+              return;
+            }
           } else if (meldAction.type === 'chi') {
             const handTileIds = meldAction.tiles.map(t => t.id);
             newState = playerChi(state, state.currentPlayer, handTileIds, meldAction.meld.tiles);
