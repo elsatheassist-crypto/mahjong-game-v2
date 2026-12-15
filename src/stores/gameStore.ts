@@ -1520,12 +1520,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
           decision = await ai.decideMeld(aiPlayer, availableActions, state);
         }
 
+        // The decision resolved onto the snapshot captured at entry. If
+        // the game moved on while the AI was thinking, abandon it instead
+        // of set()ing the stale state over the fresh one (the discard-LLM
+        // path re-reads the same way).
+        const fresh = get().state;
+        if (
+          fresh.turnAction !== 'waiting' ||
+          fresh.currentPlayer !== state.currentPlayer ||
+          fresh.lastDiscard?.id !== state.lastDiscard?.id
+        ) {
+          if (fresh.phase !== GamePhase.PLAYING || fresh.currentPlayer === 0) {
+            set({ isAITurn: false });
+          }
+          return;
+        }
+
         if (decision.action === 'meld' && decision.meldAction) {
           let newState: GameState;
           const meldAction = decision.meldAction;
 
           if (meldAction.type === 'hu') {
-            newState = setWinner(state, state.currentPlayer, 'dianpao');
+            newState = setWinner(fresh, fresh.currentPlayer, 'dianpao');
             clearPendingAssist(set);
             set({ state: newState, isAITurn: false });
             return;

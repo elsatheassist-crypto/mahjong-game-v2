@@ -767,7 +767,7 @@ function App() {
               >
                 摸牌
               </button>
-            ) : state.turnAction === 'waiting' && state.lastDiscard ? (
+            ) : isHumanWaitingPhase && state.lastDiscard ? (
               <>
                 {canChiPeng.canWin && (
                   <button
