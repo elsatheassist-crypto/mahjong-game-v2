@@ -520,7 +520,7 @@ export function playerGang(
 
   players[playerIndex] = updatedPlayer;
 
-  return {
+  const newState: GameState = {
     ...state,
     wall,
     players,
@@ -536,6 +536,13 @@ export function playerGang(
       tile: state.lastDiscard!,
     },
   };
+
+  // A flower as the kong replacement must be compensated like any other
+  // draw, or it sits in the hand and the player can never win again.
+  if (drawResult.tile?.suit === Suit.FLOWER) {
+    return compensateFlowers(newState);
+  }
+  return newState;
 }
 
 /**
@@ -592,7 +599,7 @@ export function performSelfDrawnKong(
   const players = [...state.players];
   players[playerIndex] = updatedPlayer;
 
-  return {
+  const newState: GameState = {
     ...state,
     wall,
     players,
@@ -605,6 +612,13 @@ export function performSelfDrawnKong(
       tile: meldAction.tiles[0],
     },
   };
+
+  // A flower as the kong replacement must be compensated like any other
+  // draw, or it sits in the hand and the player can never win again.
+  if (drawResult.tile?.suit === Suit.FLOWER) {
+    return compensateFlowers(newState);
+  }
+  return newState;
 }
 
 /**

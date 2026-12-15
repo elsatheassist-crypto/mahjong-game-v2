@@ -92,7 +92,7 @@ describe('kong replacement compensates flowers (sweep)', () => {
         t(Suit.WAN, 4), t(Suit.WAN, 5), t(Suit.WAN, 6),
         t(Suit.TIAO, 1), t(Suit.TIAO, 2), t(Suit.TIAO, 3),
         t(Suit.TONG, 1), t(Suit.TONG, 2), t(Suit.TONG, 3),
-        t(Suit.TONG, 5), t(Suit.TONG, 5),
+        t(Suit.TONG, 5),
       ],
       melds: [],
     };
