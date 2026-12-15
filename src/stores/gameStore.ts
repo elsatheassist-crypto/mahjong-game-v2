@@ -614,8 +614,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       // but the completing tile came from a discard — no win here
       // (issue #31); the player simply discards.
       if (!hasPendingSelfDrawnTile(state)) return;
+      if (!checkWin(state.players[0].hand, state.players[0].melds).isWin) return;
       const newState = setWinner(state, 0, 'zimo');
       set({ state: newState, selectedTileId: null });
+      return;
+    }
+
+    // A ron needs the claimed discard to actually complete the hand.
+    if (!state.lastDiscard) return;
+    if (!canWinByClaimingDiscard(state.players[0].hand, state.players[0].melds, state.lastDiscard)) {
       return;
     }
 
