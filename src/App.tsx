@@ -144,21 +144,12 @@ function App() {
     if (state.phase !== GamePhase.PLAYING) return false;
     if (!isHumanDiscardPhase) return false;
 
-    const meldTiles = humanPlayer.melds.reduce((sum, m) => sum + m.tiles.length, 0);
-    const totalTiles = humanPlayer.hand.length + meldTiles;
-
-    if (totalTiles === 17) {
-      return checkWin(humanPlayer.hand, humanPlayer.melds).isWin;
-    }
-    if (totalTiles === 18) {
-      // A 18-tile total in the discard phase means exactly one gang, and
-      // checkWin already expects 17 + gangCount tiles — the hand itself
-      // is the winning hand, so check it directly. Removing a tile first
-      // (the old loop) always failed: 17 ≠ expectedTiles for a gang hand,
-      // so the 自摸胡 button never appeared after a kong.
-      return checkWin(humanPlayer.hand, humanPlayer.melds).isWin;
-    }
-    return false;
+    // checkWin validates the tile count itself (expectedTiles = 17 +
+    // gangCount), so no totalTiles branching is needed: the discard-phase
+    // total is always 17 + gangCount, and checking the hand directly
+    // covers 0, 1, or many gangs. (Branching on totals previously left
+    // 2+ gang hands unable to declare a win.)
+    return checkWin(humanPlayer.hand, humanPlayer.melds).isWin;
   }, [state.phase, isHumanDiscardPhase, humanPlayer.hand, humanPlayer.melds]);
 
   // Self-drawn kong options in the discard phase: 暗槓 (4 identical tiles
