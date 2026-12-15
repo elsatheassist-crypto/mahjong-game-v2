@@ -176,39 +176,44 @@ function isJianTriplet(meld: Meld): boolean {
 }
 
 /**
- * Determine the special win type
- * Checks in priority order (highest first)
+ * Determine every applicable win type for a hand.
+ * Patterns stack: score.ts awards a tai for each type returned (a hand
+ * can be both 清一色 and 碰碰胡, 門清 and 清一色, …). Returns
+ * ['standard'] when no pattern applies. Replaces the old getWinType,
+ * which returned only the first match by priority and undercounted
+ * stacked tai (sweep FIX 4).
  */
-export function getWinType(hand: Tile[], melds: Meld[]): WinType | null {
+export function getWinTypes(hand: Tile[], melds: Meld[]): WinType[] {
   const allTiles = [...hand, ...melds.flatMap(m => m.tiles)];
+  const types: WinType[] = [];
 
   // 大四喜: 4 melds are all wind triplets
   const windTriplets = melds.filter(isWindTriplet);
   if (windTriplets.length >= 4) {
-    return 'dasi_xi';
+    types.push('dasi_xi');
   }
 
   // 大三元: 3 melds are jian triplets
   const jianTriplets = melds.filter(isJianTriplet);
   if (jianTriplets.length >= 3) {
-    return 'dasanyuan';
+    types.push('dasanyuan');
   }
 
   // 字一色: All tiles are honors
   if (allHonorTiles(allTiles)) {
-    return 'ziyise';
+    types.push('ziyise');
   }
 
   // 清一色: All tiles same number suit
   if (allSameSuit(allTiles) && isNumberSuit(allTiles[0])) {
-    return 'qingyise';
+    types.push('qingyise');
   }
 
   // 混一色: One number suit + honors
   if (oneNumberSuitWithHonors(allTiles) && !allSameSuit(allTiles)) {
     const hasHonors = allTiles.some(isHonorTile);
     if (hasHonors) {
-      return 'hunyise';
+      types.push('hunyise');
     }
   }
 
@@ -238,7 +243,7 @@ export function getWinType(hand: Tile[], melds: Meld[]): WinType | null {
       }
     }
     if (canBePengPeng) {
-      return 'pengpenghu';
+      types.push('pengpenghu');
     }
   }
 
@@ -246,7 +251,7 @@ export function getWinType(hand: Tile[], melds: Meld[]): WinType | null {
   if (hand.length === 1 && melds.length > 0) {
     const allFromOthers = melds.every(m => m.source !== 'self');
     if (allFromOthers) {
-      return 'quanqiuren';
+      types.push('quanqiuren');
     }
   }
 
@@ -255,16 +260,19 @@ export function getWinType(hand: Tile[], melds: Meld[]): WinType | null {
     const allSequences = melds.every(isSequenceMeld);
     const noHonors = !allTiles.some(isHonorTile);
     if (allSequences && noHonors) {
-      return 'pinghu';
+      types.push('pinghu');
     }
   }
 
   // 門清: No melds (all concealed)
   if (melds.length === 0) {
-    return 'menqing';
+    types.push('menqing');
   }
 
-  return 'standard';
+  if (types.length === 0) {
+    types.push('standard');
+  }
+  return types;
 }
 
 /**

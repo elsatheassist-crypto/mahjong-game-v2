@@ -1,6 +1,6 @@
 import { Tile } from './tile';
 import { Meld } from './player';
-import { WinType, getWinType, checkWin } from './win';
+import { WinType, getWinTypes, checkWin } from './win';
 
 export interface ScoreBreakdown {
   total: number;
@@ -52,7 +52,7 @@ export function calculateScoreBreakdown(
     return { total: 0, details: [] };
   }
 
-  const winType = getWinType(hand, melds);
+  const winTypes = getWinTypes(hand, melds);
 
   // NOTE: tianhu, dihu, renhu, haidilaoyue, hediayuyu and qiangganghu
   // below have no caller and no derivable fact yet: the 鐵八墩 rule ends
@@ -66,31 +66,31 @@ export function calculateScoreBreakdown(
   if (specialType === 'dihu') {
     details.push({ name: '地胡', tai: 16, type: 'dihu' });
   }
-  if (winType === 'dasi_xi') {
+  if (winTypes.includes('dasi_xi')) {
     details.push({ name: '大四喜', tai: 16, type: 'dasi_xi' });
   }
 
   if (specialType === 'renhu') {
     details.push({ name: '人胡', tai: 8, type: 'renhu' });
   }
-  if (winType === 'dasanyuan') {
+  if (winTypes.includes('dasanyuan')) {
     details.push({ name: '大三元', tai: 8, type: 'dasanyuan' });
   }
-  if (winType === 'ziyise') {
+  if (winTypes.includes('ziyise')) {
     details.push({ name: '字一色', tai: 8, type: 'ziyise' });
   }
-  if (winType === 'qingyise') {
+  if (winTypes.includes('qingyise')) {
     details.push({ name: '清一色', tai: 8, type: 'qingyise' });
   }
 
-  if (winType === 'hunyise') {
+  if (winTypes.includes('hunyise')) {
     details.push({ name: '混一色', tai: 4, type: 'hunyise' });
   }
-  if (winType === 'pengpenghu') {
+  if (winTypes.includes('pengpenghu')) {
     details.push({ name: '碰碰胡', tai: 4, type: 'pengpenghu' });
   }
 
-  if (winType === 'quanqiuren') {
+  if (winTypes.includes('quanqiuren')) {
     details.push({ name: '全求人', tai: 2, type: 'quanqiuren' });
   }
 
@@ -98,13 +98,13 @@ export function calculateScoreBreakdown(
   if (specialType === 'zimo' || specialType === 'gangshanghua') {
     details.push({ name: '自摸', tai: 1, type: 'zimo' });
   }
-  if (winType === 'menqing') {
+  if (winTypes.includes('menqing')) {
     details.push({ name: '門清', tai: 1, type: 'menqing' });
   }
-  if (winType === 'pinghu') {
+  if (winTypes.includes('pinghu')) {
     details.push({ name: '平胡', tai: 1, type: 'pinghu' });
   }
-  if (winType === 'standard') {
+  if (winTypes.includes('standard')) {
     details.push({ name: '基本胡', tai: 1, type: 'standard' });
   }
   if (specialType === 'haidilaoyue') {

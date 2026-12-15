@@ -80,8 +80,11 @@ describe('stacked pattern tai (sweep FIX 4)', () => {
     const names = breakdown.details.map((d) => d.name);
     expect(names).toContain('大四喜');
     expect(names).toContain('字一色');
-    // Today 大四喜 returns first → total 16.
-    expect(breakdown.total).toBe(24);
+    // The hand is also all-triplets, so 碰碰胡 stacks too: every
+    // applicable pattern counts (16 + 8 + 4 = 28). Today 大四喜 returns
+    // alone → total 16.
+    expect(names).toContain('碰碰胡');
+    expect(breakdown.total).toBe(28);
   });
 
   it('a plain standard win still scores exactly the base 1 (control)', () => {
