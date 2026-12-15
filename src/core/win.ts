@@ -349,9 +349,10 @@ export function isReady(hand: Tile[], melds: Meld[]): boolean {
  * @returns true if claiming this discard results in a winning hand
  */
 export function canWinByClaimingDiscard(hand: Tile[], melds: Meld[], discard: Tile): boolean {
-  const meldTiles = melds.reduce((sum, m) => sum + m.tiles.length, 0);
-  const totalTiles = hand.length + meldTiles;
-  if (totalTiles !== 16) return false;
+  // No total guard here: checkWin validates expectedTiles = 17 + gangCount
+  // on the claimed hand itself. The old `totalTiles !== 16` check rejected
+  // every hand with a gang (waiting total is 16 + gangCount), so those
+  // hands could never ron (issue #32).
   const testHand = [...hand, discard];
   const result = checkWin(testHand, melds);
   return result.isWin;
