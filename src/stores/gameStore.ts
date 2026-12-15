@@ -626,8 +626,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
           : state.winType === 'zimo'
             ? (isKongReplacementWin ? 'gangshanghua' : 'zimo')
             : undefined;
+      // For a ron the claimed tile is still state.lastDiscard and never
+      // entered the winner's hand, but it is part of the winning shape —
+      // score the full claimed hand. Flower wins keep the hand as-is:
+      // they score from the flower area and skip the shape gate.
+      const scoringHand =
+        state.winType === 'dianpao' && state.lastDiscard
+          ? [...winner.hand, state.lastDiscard]
+          : winner.hand;
       const scoreResult = calculateScoreBreakdown(
-        winner.hand,
+        scoringHand,
         winner.melds,
         specialType,
         winner.flowers.length,
