@@ -400,6 +400,7 @@ export function playerChi(
   if (state.phase !== GamePhase.PLAYING) return state;
   if (state.turnAction !== 'waiting') return state;
   if (!state.lastDiscard || state.lastDiscardPlayer === null) return state;
+  if (playerIndex === state.lastDiscardPlayer) return state;
 
   const players = [...state.players];
   const player = players[playerIndex];
@@ -447,6 +448,7 @@ export function playerPeng(
   if (state.phase !== GamePhase.PLAYING) return state;
   if (state.turnAction !== 'waiting') return state;
   if (!state.lastDiscard || state.lastDiscardPlayer === null) return state;
+  if (playerIndex === state.lastDiscardPlayer) return state;
 
   const players = [...state.players];
   const player = players[playerIndex];
@@ -495,6 +497,7 @@ export function playerGang(
   if (state.phase !== GamePhase.PLAYING) return state;
   if (state.turnAction !== 'waiting') return state;
   if (!state.lastDiscard || state.lastDiscardPlayer === null) return state;
+  if (playerIndex === state.lastDiscardPlayer) return state;
 
   let wall = state.wall;
   const players = [...state.players];

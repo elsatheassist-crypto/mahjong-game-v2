@@ -1475,8 +1475,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
   } else if (state.turnAction === 'waiting') {
       const aiPlayer = getCurrentPlayer(state);
-      const canWin = canWinByClaimingDiscard(aiPlayer.hand, aiPlayer.melds, state.lastDiscard!);
-      const availableActions = getAvailableActions(aiPlayer, state.lastDiscard!, state.players[state.lastDiscardPlayer!].id, aiPlayer.id, canWin);
+      // A player can never claim their own discard: treat it as no
+      // available actions so the empty path below advances the turn
+      // without ever evaluating the discarder's own tile.
+      const isOwnDiscard = state.currentPlayer === state.lastDiscardPlayer;
+      const canWin = isOwnDiscard
+        ? false
+        : canWinByClaimingDiscard(aiPlayer.hand, aiPlayer.melds, state.lastDiscard!);
+      const availableActions = isOwnDiscard
+        ? []
+        : getAvailableActions(aiPlayer, state.lastDiscard!, state.players[state.lastDiscardPlayer!].id, aiPlayer.id, canWin);
 
       if (availableActions.length > 0) {
         let decision: AIDecision;
