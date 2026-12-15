@@ -616,8 +616,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const isKongReplacementWin =
         state.lastAction === 'angang' || state.lastAction === 'gang';
       const specialType =
-        state.winType === 'zimo' ? (isKongReplacementWin ? 'gangshanghua' : 'zimo') : undefined;
-      const scoreResult = calculateScoreBreakdown(winner.hand, winner.melds, specialType);
+        state.winType === 'flower'
+          ? 'flower'
+          : state.winType === 'zimo'
+            ? (isKongReplacementWin ? 'gangshanghua' : 'zimo')
+            : undefined;
+      const scoreResult = calculateScoreBreakdown(
+        winner.hand,
+        winner.melds,
+        specialType,
+        winner.flowers.length,
+      );
       finalBreakdown = scoreResult;
 
       players[state.winner] = {

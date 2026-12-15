@@ -24,9 +24,28 @@ export function calculateScore(
 export function calculateScoreBreakdown(
   hand: Tile[],
   melds: Meld[],
-  specialType?: string
+  specialType?: string,
+  flowerCount?: number
 ): ScoreBreakdown {
   const details: ScoreDetail[] = [];
+
+  // Flower wins (八仙過海 / 七搶一) are their own win condition: the
+  // winner's hand need not be a winning shape, and the flowers live in
+  // the player's flower area, not the hand — so this is scored before
+  // the isWin gate below, from the passed-in flower count (issue #26).
+  if (specialType === 'flower') {
+    const count = flowerCount ?? 0;
+    if (count === 8) {
+      details.push({ name: '八仙過海', tai: 8, type: 'flower' });
+    } else if (count === 7) {
+      details.push({ name: '七搶一', tai: 4, type: 'flower' });
+    }
+    if (details.length > 0) {
+      return { total: details.reduce((sum, d) => sum + d.tai, 0), details };
+    }
+    // Not actually 7/8 flowers — fall through to the normal path.
+  }
+
   const winResult = checkWin(hand, melds);
 
   if (!winResult.isWin) {
@@ -35,6 +54,12 @@ export function calculateScoreBreakdown(
 
   const winType = getWinType(hand, melds);
 
+  // NOTE: tianhu, dihu, renhu, haidilaoyue, hediayuyu and qiangganghu
+  // below have no caller and no derivable fact yet: the 鐵八墩 rule ends
+  // the game at ≤16 remaining tiles (gameStore), so the wall never
+  // exhausts and the 海底/河底 wins cannot occur; first-turn wins (天/地/
+  // 人胡) and 搶槓胡 need tracking the game does not do. They stay here
+  // as scoring rules for when those features land (issue #26).
   if (specialType === 'tianhu') {
     details.push({ name: '天胡', tai: 16, type: 'tianhu' });
   }
@@ -67,17 +92,6 @@ export function calculateScoreBreakdown(
 
   if (winType === 'quanqiuren') {
     details.push({ name: '全求人', tai: 2, type: 'quanqiuren' });
-  }
-
-  // Flower scoring
-  if (specialType === 'flower') {
-    // Count flowers in hand
-    const flowerCount = hand.filter(t => t.suit === 'flower').length;
-    if (flowerCount === 8) {
-      details.push({ name: '八仙過海', tai: 8, type: 'flower' });
-    } else if (flowerCount === 7) {
-      details.push({ name: '七搶一', tai: 4, type: 'flower' });
-    }
   }
 
   // A kong-replacement win is self-drawn by definition, so 槓上開花 also scores 自摸.
