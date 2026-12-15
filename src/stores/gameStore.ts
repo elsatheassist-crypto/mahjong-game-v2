@@ -18,6 +18,7 @@ import {
   compensateFlowers,
   checkFlowerWin,
   getRemainingTiles,
+  hasPendingSelfDrawnTile,
 } from '../core/game';
 import { drawTile } from '../core/wall';
 import { createAI } from '../ai';
@@ -586,8 +587,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { state } = get();
     if (state.phase !== GamePhase.PLAYING) return;
 
-    const winType = state.turnAction === 'discard' ? 'zimo' : 'dianpao';
-    const newState = setWinner(state, 0, winType);
+    if (state.turnAction === 'discard') {
+      // A zimo needs a pending self-drawn tile (own draw or kong
+      // replacement). After claiming chi/peng the hand may be complete,
+      // but the completing tile came from a discard — no win here
+      // (issue #31); the player simply discards.
+      if (!hasPendingSelfDrawnTile(state)) return;
+      const newState = setWinner(state, 0, 'zimo');
+      set({ state: newState, selectedTileId: null });
+      return;
+    }
+
+    const newState = setWinner(state, 0, 'dianpao');
     set({ state: newState, selectedTileId: null });
   },
 
@@ -820,7 +831,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       };
 
     const winResult = checkWin(humanPlayer.hand, humanPlayer.melds);
-    if (winResult.isWin) {
+    // Only hint a zimo when a self-drawn tile is pending; a complete
+    // hand right after a claim is not a zimo (issue #31).
+    if (winResult.isWin && hasPendingSelfDrawnTile(state)) {
       clearHumanAssistAutoPlayTimeout();
       const zimoTurnId = `${state.turnAction}-${state.currentPlayer}-${Date.now()}-${Math.random()}`;
 
@@ -1507,9 +1520,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
             newState = skipAction(state);
           }
 
-          // Bug fix: check for win after forming meld from discard (peng/chi/gang).
-          // This handles the case where forming a meld completes a winning hand.
-          if (meldAction.type === 'peng' || meldAction.type === 'gang' || meldAction.type === 'chi') {
+          // Win check after forming a meld from a discard. Only a kong
+          // leaves a pending self-drawn tile (its replacement draw), so
+          // only a kong can produce a legitimate 槓上開花 here. After
+          // peng/chi the hand may be complete, but the completing tile
+          // came from a discard — the player must discard (issue #31).
+          if (hasPendingSelfDrawnTile(newState)) {
             const afterMeldPlayer = newState.players[newState.currentPlayer];
             const winResult = checkWin(afterMeldPlayer.hand, afterMeldPlayer.melds);
             if (winResult.isWin) {

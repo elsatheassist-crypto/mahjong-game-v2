@@ -421,6 +421,7 @@ export function playerChi(
     players,
     currentPlayer: playerIndex,
     turnAction: 'discard',
+    lastAction: 'chi',
     lastDiscard: null,
     lastDiscardPlayer: null,
     discardSequence: state.discardSequence.slice(0, -1),
@@ -467,6 +468,7 @@ export function playerPeng(
     players,
     currentPlayer: playerIndex,
     turnAction: 'discard',
+    lastAction: 'peng',
     lastDiscard: null,
     lastDiscardPlayer: null,
     discardSequence: state.discardSequence.slice(0, -1),
@@ -603,4 +605,15 @@ export function performSelfDrawnKong(
       tile: meldAction.tiles[0],
     },
   };
+}
+
+/**
+ * Whether a self-drawn tile is currently pending for the current player:
+ * right after their own draw, or right after a kong's replacement draw.
+ * A zimo may only be declared while this holds — after claiming chi/peng
+ * the completing tile came from a discard (a ron, or nothing), never a
+ * self-draw, so declaring zimo there would award the 自摸 tai wrongly.
+ */
+export function hasPendingSelfDrawnTile(state: GameState): boolean {
+  return state.lastAction === 'draw' || state.lastAction === 'angang' || state.lastAction === 'gang';
 }

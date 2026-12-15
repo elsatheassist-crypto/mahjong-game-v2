@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useGameStore } from './stores/gameStore';
-import { GamePhase } from './core/game';
+import { GamePhase, hasPendingSelfDrawnTile } from './core/game';
 import Tile, { TileSize, getResponsiveTileSize, getDiscardTileSize } from './components/Tile';
 import MeldArea from './components/MeldArea';
 import DiscardPile from './components/DiscardPile';
@@ -143,6 +143,10 @@ function App() {
   const canZimo = useMemo(() => {
     if (state.phase !== GamePhase.PLAYING) return false;
     if (!isHumanDiscardPhase) return false;
+    // Only a pending self-draw (own draw or kong replacement) may win as
+    // zimo. After claiming chi/peng the hand may also be complete, but
+    // the completing tile came from a discard — no zimo (issue #31).
+    if (!hasPendingSelfDrawnTile(state)) return false;
 
     // checkWin validates the tile count itself (expectedTiles = 17 +
     // gangCount), so no totalTiles branching is needed: the discard-phase
@@ -150,7 +154,7 @@ function App() {
     // covers 0, 1, or many gangs. (Branching on totals previously left
     // 2+ gang hands unable to declare a win.)
     return checkWin(humanPlayer.hand, humanPlayer.melds).isWin;
-  }, [state.phase, isHumanDiscardPhase, humanPlayer.hand, humanPlayer.melds]);
+  }, [state, isHumanDiscardPhase, humanPlayer.hand, humanPlayer.melds]);
 
   // Self-drawn kong options in the discard phase: 暗槓 (4 identical tiles
   // in hand) and 補槓 (already ponged + drew the 4th tile). Previously the
