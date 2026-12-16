@@ -33,10 +33,10 @@ export function createFullDeck(): Tile[] {
   return deck;
 }
 
-export function shuffleDeck(deck: Tile[]): Tile[] {
+export function shuffleDeck(deck: Tile[], rng: () => number = Math.random): Tile[] {
   const shuffled = [...deck];
   for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
   }
   return shuffled;
@@ -47,10 +47,10 @@ export interface Wall {
   position: number;
 }
 
-export function createWall(): Wall {
+export function createWall(rng: () => number = Math.random): Wall {
   const deck = createFullDeck();
   return {
-    tiles: shuffleDeck(deck),
+    tiles: shuffleDeck(deck, rng),
     position: 0,
   };
 }

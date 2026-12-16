@@ -8,13 +8,13 @@ export { EasyAI } from './easy';
 export { NormalAI } from './normal';
 export { HardAI } from './hard';
 
-export function createAI(difficulty: AIDifficulty): AIAgent {
+export function createAI(difficulty: AIDifficulty, rng: () => number = Math.random): AIAgent {
   switch (difficulty) {
     case 'easy':
-      return new EasyAI();
+      return new EasyAI(rng);
     case 'normal':
-      return new NormalAI();
+      return new NormalAI(rng);
     case 'hard':
-      return new HardAI();
+      return new HardAI(rng);
   }
 }

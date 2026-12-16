@@ -14,6 +14,11 @@ import { countTiles, getTileKey } from '../utils/tileHelper';
 
 export class HardAI implements AIAgent {
   config: AIConfig = createAIConfig('hard');
+  private rng: () => number;
+
+  constructor(rng: () => number = Math.random) {
+    this.rng = rng;
+  }
 
   async decideDiscard(player: Player, gameState: GameState): Promise<Tile> {
     const hand = player.hand;
@@ -159,7 +164,7 @@ export class HardAI implements AIAgent {
 
   getThinkTime(): number {
     const { thinkTimeMin, thinkTimeMax } = this.config;
-    return thinkTimeMin + Math.random() * (thinkTimeMax - thinkTimeMin);
+    return thinkTimeMin + this.rng() * (thinkTimeMax - thinkTimeMin);
   }
 
   private shouldDefend(

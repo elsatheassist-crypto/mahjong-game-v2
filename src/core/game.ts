@@ -3,7 +3,7 @@ import { Wall, createWall, drawTile, drawMultipleTiles, getRemainingCount } from
 import { Player, PlayerSeat, createPlayer, addTileToHand, discardTile, sortHand } from './player';
 import { canChi, canPeng, MeldAction } from './meld';
 import { canWinByClaimingDiscard } from './win';
-import { ScoreBreakdown } from './score';
+import { ScoreBreakdown, calculateScoreBreakdown } from './score';
 
 export enum GamePhase {
   INIT = 'init',
@@ -130,8 +130,8 @@ export function createInitialState(): GameState {
   };
 }
 
-export function startGame(state: GameState): GameState {
-  let wall = createWall();
+export function startGame(state: GameState, rng: () => number = Math.random): GameState {
+  let wall = createWall(rng);
   const players = [...state.players];
 
   // Reset all players
@@ -369,6 +369,71 @@ export function setWinner(
     phase: GamePhase.REVEAL,
     winner: winnerIndex,
     winType: winType ?? null,
+  };
+}
+
+/**
+ * 流局 threshold (鐵八墩): the game draws to an end once this many
+ * tiles or fewer remain in the wall.
+ */
+export const DRAW_LIMIT = 16;
+
+/** Whether the game is drawn: remaining wall tiles are at the 流局 threshold. */
+export function isDrawLimitReached(state: GameState): boolean {
+  return getRemainingCount(state.wall) <= DRAW_LIMIT;
+}
+
+/**
+ * Settle a REVEAL state into GAME_OVER: score the winner, award the
+ * score, and record the breakdown. Pure — the store keeps only the
+ * glue around it. Returns the state unchanged when it is not in the
+ * REVEAL phase.
+ */
+export function settleReveal(state: GameState): GameState {
+  if (state.phase !== GamePhase.REVEAL) return state;
+
+  const players = [...state.players];
+  let finalBreakdown: ScoreBreakdown | undefined;
+
+  if (state.winner !== null) {
+    const winner = players[state.winner];
+    // The kong replacement tile is the only self-draw between a kong and
+    // the player's discard, so a kong lastAction at a zimo win is 槓上開花.
+    const isKongReplacementWin =
+      state.lastAction === 'angang' || state.lastAction === 'gang';
+    const specialType =
+      state.winType === 'flower'
+        ? 'flower'
+        : state.winType === 'zimo'
+          ? (isKongReplacementWin ? 'gangshanghua' : 'zimo')
+          : undefined;
+    // For a ron the claimed tile is still state.lastDiscard and never
+    // entered the winner's hand, but it is part of the winning shape —
+    // score the full claimed hand. Flower wins keep the hand as-is:
+    // they score from the flower area and skip the shape gate.
+    const scoringHand =
+      state.winType === 'dianpao' && state.lastDiscard
+        ? [...winner.hand, state.lastDiscard]
+        : winner.hand;
+    const scoreResult = calculateScoreBreakdown(
+      scoringHand,
+      winner.melds,
+      specialType,
+      winner.flowers.length,
+    );
+    finalBreakdown = scoreResult;
+
+    players[state.winner] = {
+      ...winner,
+      score: winner.score + scoreResult.total,
+    };
+  }
+
+  return {
+    ...state,
+    phase: GamePhase.GAME_OVER,
+    winScoreBreakdown: finalBreakdown,
+    players,
   };
 }
 

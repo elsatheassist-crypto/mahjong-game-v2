@@ -1,0 +1,10 @@
+{
+  "players": [
+    null,
+    { "hand": "123m 456m 789m 123p 55s 4s 6s" }
+  ],
+  "currentPlayer": 1,
+  "turnAction": "waiting",
+  "lastDiscard": "5s",
+  "lastDiscardPlayer": 0
+}

@@ -6,9 +6,14 @@ import { AIAgent, AIConfig, AIDecision, createAIConfig, randomChoice } from './b
 
 export class EasyAI implements AIAgent {
   config: AIConfig = createAIConfig('easy');
+  private rng: () => number;
+
+  constructor(rng: () => number = Math.random) {
+    this.rng = rng;
+  }
 
   async decideDiscard(player: Player, gameState: GameState): Promise<Tile> {
-    return randomChoice(player.hand);
+    return randomChoice(player.hand, this.rng);
   }
 
   async decideMeld(player: Player, availableActions: MeldAction[], gameState: GameState): Promise<AIDecision> {
@@ -17,7 +22,7 @@ export class EasyAI implements AIAgent {
       return { action: 'meld', meldAction: huAction };
     }
 
-    if (Math.random() < 0.7) {
+    if (this.rng() < 0.7) {
       return { action: 'meld', meldAction: availableActions[0] };
     }
     return { action: 'pass' };
@@ -29,7 +34,7 @@ export class EasyAI implements AIAgent {
       return { action: 'meld', meldAction: huAction };
     }
 
-    if (Math.random() < 0.5) {
+    if (this.rng() < 0.5) {
       return { action: 'meld', meldAction: availableActions[0] };
     }
     return { action: 'pass' };
@@ -37,6 +42,6 @@ export class EasyAI implements AIAgent {
 
   getThinkTime(): number {
     const { thinkTimeMin, thinkTimeMax } = this.config;
-    return thinkTimeMin + Math.random() * (thinkTimeMax - thinkTimeMin);
+    return thinkTimeMin + this.rng() * (thinkTimeMax - thinkTimeMin);
   }
 }

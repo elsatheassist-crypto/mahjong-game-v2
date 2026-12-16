@@ -8,6 +8,7 @@ npm run build    # TypeScript compile + Vite production build
 npm run preview  # Preview production build locally
 npm run lint     # ESLint (flat config, auto-detected by ESLint v9)
 npm test         # Vitest (vitest run) — store/core tests in src/__tests__/
+npm run simulate # Headless seeded auto-play sim (--scenario path.json, --seed, --games, --difficulty)
 ```
 
 **Tests use Vitest** (`vitest.config.ts`: jsdom environment, globals on). Test files live in `src/__tests__/*.test.ts`. No React testing library — UI behavior is verified by driving the store and the real app in a browser.
@@ -18,7 +19,9 @@ npm test         # Vitest (vitest run) — store/core tests in src/__tests__/
 
 ```
 src/
-├── core/           # Pure game logic (tile, wall, game, meld, win, score, player)
+├── core/           # Pure game logic (tile, wall, game, meld, win, score, player, tileNotation, gameLog, rng)
+├── engine/         # Headless auto-turn engine (autoTurn.ts — owns algorithm AI turn flow)
+├── sim/            # Simulation framework (scenario.ts, simulate.ts, log.ts)
 ├── ai/             # AI decision-making (easy/normal/hard + LLM via OpenRouter)
 │   ├── base.ts     # AIAgent interface, AIDifficulty type, AIConfig
 │   ├── easy.ts     # Random discard AI
@@ -37,6 +40,8 @@ src/
 ├── main.tsx        # Vite entry
 └── index.css       # Tailwind directives only
 ```
+
+At the repo root: `scenarios/` holds scenario JSON files for `npm run simulate`.
 
 ---
 
