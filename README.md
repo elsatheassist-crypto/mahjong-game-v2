@@ -118,12 +118,53 @@ mahjong-game/
 專案內建的開發命令如下：
 
 ```bash
-npm run dev      # 啟動 Vite 本地開發伺服器
-npm run build    # 執行 TypeScript 靜態分析並建構最終產品
-npm run preview  # 本機預覽建構後的產品結果
-npm run test     # 跑一次 Vitest 單元測試
-npm run lint     # 執行 ESLint 程式碼風格與語法檢查
+npm run dev       # 啟動 Vite 本地開發伺服器
+npm run build     # 執行 TypeScript 靜態分析並建構最終產品
+npm run preview   # 本機預覽建構後的產品結果
+npm run test      # 跑一次 Vitest 單元測試
+npm run lint      # 執行 ESLint 程式碼風格與語法檢查
+npm run simulate  # 以無頭模擬跑完整牌局或指定情境（見下方說明）
 ```
+
+---
+
+## 🤖 無頭模擬框架 (Simulation Framework)
+
+同一套自動回合引擎 (`src/engine/autoTurn.ts`) 驅動真實遊戲與模擬，重現的 bug 修好後不會再漂移。模擬框架位於：
+
+- `src/engine/autoTurn.ts` — 自動回合流程的唯一擁有者（無 zustand / timer / DOM / LLM）
+- `src/sim/scenario.ts` — 情境定義（手牌、副露、摸牌順序）與驗證
+- `src/sim/simulate.ts` — `simulateGame()`：種子化、確定性的完整牌局模擬
+- `src/sim/log.ts` — 結構化事件 (`GameLogEvent`) 轉可讀文字
+- `scenarios/` — 情境 JSON 範例
+
+### CLI 用法
+
+```bash
+npm run simulate -- --seed 7 --games 1 --difficulty hard
+npm run simulate -- --scenario scenarios/score-ron.json
+```
+
+旗標：`--seed <n>`（預設 1，多場時每場遞增）、`--games <n>`（預設 1）、
+`--difficulty easy|normal|hard`（預設 hard）、`--scenario <path.json>`。
+完整事件日誌與結算摘要輸出到 stdout；AI 的決策除錯訊息導到 stderr。
+
+### 情境 JSON 範例
+
+```json
+{
+  "players": [null, { "hand": "123m 456m 789m 123p 55s 4s 6s" }],
+  "currentPlayer": 1,
+  "turnAction": "waiting",
+  "lastDiscard": "5s",
+  "lastDiscardPlayer": 0
+}
+```
+
+手牌與牌牆使用緊湊記號：`'1m'..'9m'`（萬）、`'1s'..'9s'`（索）、
+`'1p'..'9p'`（筒）、`'1z'..'7z'`（風 1-4、元 5-7）、`'f1'..'f8'`（花）。
+連寫群組會展開（`'123m'` → 1m 2m 3m）。`wall` 欄位是摸牌順序的前端；
+未用到的牌會以種子洗牌補在後面，同一 seed 必然得到同一結果。
 
 ---
 
