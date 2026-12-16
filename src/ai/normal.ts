@@ -7,6 +7,11 @@ import { calculateShanten, calculateTileDanger, getImprovementCount } from './he
 
 export class NormalAI implements AIAgent {
   config: AIConfig = createAIConfig('normal');
+  private rng: () => number;
+
+  constructor(rng: () => number = Math.random) {
+    this.rng = rng;
+  }
 
   async decideDiscard(player: Player, gameState: GameState): Promise<Tile> {
     const hand = player.hand;
@@ -73,7 +78,7 @@ export class NormalAI implements AIAgent {
       }
     }
 
-    if (Math.random() < 0.3 && availableActions.length > 0) {
+    if (this.rng() < 0.3 && availableActions.length > 0) {
       return { action: 'meld', meldAction: availableActions[0] };
     }
 
@@ -95,7 +100,7 @@ export class NormalAI implements AIAgent {
       a => a.type === 'gang' && a.tiles.length === 1
     );
     if (upgradeActions.length > 0) {
-      if (Math.random() < 0.7) {
+      if (this.rng() < 0.7) {
         return { action: 'meld', meldAction: upgradeActions[0] };
       }
     }
@@ -105,7 +110,7 @@ export class NormalAI implements AIAgent {
 
   getThinkTime(): number {
     const { thinkTimeMin, thinkTimeMax } = this.config;
-    return thinkTimeMin + Math.random() * (thinkTimeMax - thinkTimeMin);
+    return thinkTimeMin + this.rng() * (thinkTimeMax - thinkTimeMin);
   }
 
   private getPlayerIndex(player: Player, gameState: GameState): number {
