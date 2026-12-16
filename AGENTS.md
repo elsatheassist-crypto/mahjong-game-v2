@@ -7,9 +7,10 @@ npm run dev      # Start Vite dev server (localhost:5173)
 npm run build    # TypeScript compile + Vite production build
 npm run preview  # Preview production build locally
 npm run lint     # ESLint (flat config, auto-detected by ESLint v9)
+npm test         # Vitest (vitest run) — store/core tests in src/__tests__/
 ```
 
-**No test framework is configured.** There is no `jest`, `vitest`, or `@testing-library` in the project. Do not invent test commands. If tests are needed, propose adding vitest first.
+**Tests use Vitest** (`vitest.config.ts`: jsdom environment, globals on). Test files live in `src/__tests__/*.test.ts`. No React testing library — UI behavior is verified by driving the store and the real app in a browser.
 
 ---
 
@@ -103,7 +104,7 @@ src/
 
 ## Domain-Specific Notes
 
-- **16-tile mahjong (台灣麻將)**: Dealer gets 17 tiles, others get 16. Win = 17 tiles or 16 + claimed discard.
+- **16-tile mahjong (台灣麻將)**: Dealer gets 17 tiles, others get 16. Win = 17 tiles + 1 per gang meld (or 16 + claimed discard + 1 per gang).
 - **Seat order**: `east → south → west → north`. Player index 0 = human (south seat).
 - **Chi restriction**: Only from left neighbor (previous player in turn order).
 - **Action priority**: 胡 > 槓 > 碰 > 吃 > pass
@@ -115,7 +116,7 @@ src/
 
 1. **Don't mutate `GameState` directly** — always spread into a new object.
 2. **Don't use `Math.random()` for tile IDs** in production — use `crypto.randomUUID()`.
-3. **Don't add test dependencies** without asking — the project has zero test infra.
+3. **Don't add test dependencies** without asking — the stack is Vitest only; no React testing library.
 4. **Don't create new Zustand stores** — extend the existing `gameStore.ts`.
 5. **Don't add barrel `index.ts` re-exports** unless the module already has one (e.g., `ai/index.ts`).
 6. **Don't bypass the AI factory** — always use `createAI(difficulty)`, never instantiate AI classes directly.
