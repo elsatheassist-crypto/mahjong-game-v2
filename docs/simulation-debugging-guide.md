@@ -12,7 +12,7 @@
 
 模擬框架目前不涵蓋下列項目：
 
-- LLM 與混合模式的自動回合仍由 `gameStore.ts` 執行，尚未走共用引擎，見 [issue #37](https://github.com/elsatheassist-crypto/mahjong-game-v2/issues/37)。
+- LLM 與混合模式的自動回合也走共用引擎：決策經由 `src/ai/llmAdapter.ts` 與 `src/ai/hybridAgent.ts` 轉成 `AIAgent`，transition 與演算法模式同一條路徑（見 [issue #37](https://github.com/elsatheassist-crypto/mahjong-game-v2/issues/37)）。除錯 LLM 決策時用 store 測試並 mock `callLLM`，或把轉接後的 agent 傳給 `simulateGame()`／`stepAutoTurn()`。
 - 玩家按鈕、輔助提示與自動託管的 UI 行為。這些用 store 測試與瀏覽器驗證。
 - 從遊戲畫面匯出牌局。你需要把 bug 回報或畫面中的狀態寫成情境定義。
 
@@ -224,7 +224,7 @@ describe('scripted peng', () => {
 });
 ```
 
-用 `simulateGame({ scenario, agents: { 2: scriptedP2 }, seed: 11 })` 可以讓指定座位使用自訂代理，其餘座位仍使用預設演算法 AI。`stepAutoTurn()` 只執行一步，會回傳 `state`、`events` 與 `nextDelayMs`。`nextDelayMs` 是 store 下一次排程的延遲，`null` 代表這一步已結束自動流程。
+用 `simulateGame({ scenario, agents: { 2: scriptedP2 }, seed: 11 })` 可以讓指定座位使用自訂代理，其餘座位仍使用預設演算法 AI。要測試 LLM 或混合決策時，用 `createLLMBackedAgent()` 或 `createHybridAgent()` 產生符合 `AIAgent` 的代理並同樣傳入（`callLLM` 需 mock），範例見 `src/__tests__/autoturn-llm-equivalence.test.ts`。`stepAutoTurn()` 只執行一步，會回傳 `state`、`events` 與 `nextDelayMs`。`nextDelayMs` 是 store 下一次排程的延遲，`null` 代表這一步已結束自動流程。
 
 預設 AI 的決策不是固定的。例如普通與困難 AI 會依牌效與防守評分選牌，可能優先胡牌而不是碰牌。要重現「AI 選了某個決策」的 bug，可以直接呼叫預設 AI；要驗證某個決策後面的 transition，使用自訂代理。
 
@@ -289,7 +289,7 @@ it('lets the human declare zimo', () => {
 });
 ```
 
-LLM 與混合模式的 store 測試用 `vi.mock('../ai/llm/providers', ...)` 模擬 `callLLM`，不要打真實網路請求。既有測試檔可作為範例，例如 `src/__tests__/llm-selfdrawn.test.ts` 與 `src/__tests__/human-assist-store.test.ts`。
+LLM 與混合模式的 store 測試用 `vi.mock('../ai/llm/providers', ...)` 模擬 `callLLM`，不要打真實網路請求。既有測試檔可作為範例，例如 `src/__tests__/llm-selfdrawn.test.ts` 與 `src/__tests__/human-assist-store.test.ts`，統一引擎後的新測試見 `src/__tests__/autoturn-llm-equivalence.test.ts` 與 `src/__tests__/executeAITurn-unified.test.ts`。
 
 ## 常見除錯流程
 
@@ -308,7 +308,7 @@ LLM 與混合模式的 store 測試用 `vi.mock('../ai/llm/providers', ...)` 模
 - **指定了摸牌卻沒有摸到**：確認 `turnAction` 是 `draw`、`currentPlayer` 是摸牌的座位，且目標牌在 `wall` 最前面。牌牆剩餘 16 張以下會先觸發鐵八墩流局。
 - **情境一直跑到 `incomplete`**：已達 `maxSteps`，預設是 2000。先確認流程是否卡住，再考慮調高 `maxSteps`。
 - **出現 `Simulation made no progress` 錯誤**：自訂代理回傳了不在手牌中的牌，或 transition 沒有改變狀態。檢查自訂代理的回傳值。
-- **LLM 或混合模式沒有走共用引擎**：這是目前的已知限制，見 issue #37。除錯時用 store 測試並 mock `callLLM`。
+- **LLM 或混合模式的 transition 與演算法模式不一致**：三種模式共用 `stepAutoTurn`，差異只應來自決策（哪張牌、碰或不碰）。先用 `autoturn-llm-equivalence` 式的等價測試定位是決策分歧還是 transition 分歧，再往下追。
 - **模擬結果和 UI 不同**：模擬只覆蓋自動回合與規則。UI 的按鈕顯示、輔助提示與託管需要 store 測試與瀏覽器驗證。
 - **同一 seed 仍得到不同結果**：確認沒有在情境中另外固定不同的 `seed`。`simulateGame` 的 `seed` 會控制 AI 隨機來源與牌牆補牌；若情境本身有 `seed`，牌牆補牌以情境的 `seed` 為準。比較完整對局時，比對 `events`、`outcome` 與 `steps`，不要直接比對含隨機 tile id 的整個 `state`。
 - **Node 25 執行測試失敗**：改用 `NODE_OPTIONS=--no-experimental-webstorage npm test`。

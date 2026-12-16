@@ -69,7 +69,7 @@ NODE_OPTIONS=--no-experimental-webstorage npm test
 
 ## 模擬與除錯
 
-`src/engine/autoTurn.ts` 提供演算法 AI 的自動回合流程，真實遊戲的演算法 AI 與無渲染模擬共用同一套流程。`src/sim/` 提供可以設定手牌、副露、捨牌與摸牌順序的情境，以及確定性的完整牌局模擬與結構化事件日誌。
+`src/engine/autoTurn.ts` 提供自動回合流程，真實遊戲的三種 AI 模式（演算法、LLM、混合）與無渲染模擬共用同一套流程。LLM 與混合的決策經由 `src/ai/llmAdapter.ts` 與 `src/ai/hybridAgent.ts` 轉成 `AIAgent` 後交給引擎執行。`src/sim/` 提供可以設定手牌、副露、捨牌與摸牌順序的情境，以及確定性的完整牌局模擬與結構化事件日誌。
 
 ```bash
 # 重播指定種子的完整自動對局
@@ -125,16 +125,15 @@ CLI 旗標包含 `--seed <n>`（預設 1，多場時每場遞增）、`--games <
 ## 架構說明
 
 - **核心規則層 `src/core/`**：處理牌面、牌牆、遊戲狀態轉移、吃碰槓判定、胡牌與台數計算、牌面記號、種子隨機數與事件型別。這層不存取 DOM、計時器、網路或 Zustand。
-- **自動回合引擎 `src/engine/autoTurn.ts`**：`stepAutoTurn(state, agent)` 是演算法 AI 回合流程的唯一擁有者。它處理摸牌、補花、花牌胡、自摸、暗槓與補槓、槓上開花、出牌、吃碰槓胡、鐵八墩與 AI 錯誤 fallback，並回傳新的狀態、日誌事件與下一次自動回合的延遲。它不使用計時器、Zustand、DOM 或 LLM。
+- **自動回合引擎 `src/engine/autoTurn.ts`**：`stepAutoTurn(state, agent)` 是所有 AI 模式回合流程的唯一擁有者。它處理摸牌、補花、花牌胡、自摸、暗槓與補槓、槓上開花、出牌、吃碰槓胡、鐵八墩與 AI 錯誤 fallback，並回傳新的狀態、日誌事件與下一次自動回合的延遲。它不使用計時器、Zustand、DOM 或 LLM。
 - **模擬框架 `src/sim/`**：`buildScenarioState()` 在邊界解析記號與驗證牌數，建立可執行的 `GameState`。`simulateGame()` 驅動四個座位直到胡牌或流局，並以 `settleReveal()` 結算。`formatGameLog()` 將事件轉成可讀文字。
-- **AI 層 `src/ai/`**：`createAI(difficulty, rng?)` 建立演算法 AI。LLM 模式透過 `src/ai/llm/` 的 provider 呼叫外部 API，並在失敗時退回演算法決策。
-- **狀態層 `src/stores/gameStore.ts`**：管理玩家的互動、計時器、輔助提示、自動託管、LLM 呼叫，以及演算法 AI 回合的排程。`aiMode === 'algorithm'` 的自動回合由 `gameStore.executeAITurn()` 交給 `stepAutoTurn()` 執行，store 只保留狀態更新、計時器與輔助提示同步。
+- **AI 層 `src/ai/`**：`createAI(difficulty, rng?)` 建立演算法 AI。LLM 模式透過 `src/ai/llm/` 的 provider 呼叫外部 API，並在失敗時退回演算法決策。`createLLMBackedAgent()` 把 LLM 包成 `AIAgent`，`createHybridAgent()` 按 `discard`／`meld`／`hu` 路由表把每種決策分派給 LLM 或演算法，`resolveAgent()` 按 `aiMode` 選出正確的 agent。
+- **狀態層 `src/stores/gameStore.ts`**：管理玩家的互動、計時器、輔助提示、自動託管、LLM 呼叫，以及 AI 回合的排程。所有 `aiMode` 的自動回合都由 `gameStore.executeAITurn()` 交給 `stepAutoTurn()` 執行，store 只保留狀態更新、計時器、`isLLMThinking` 與輔助提示同步。
 - **UI 層 `src/components/` 與 `src/App.tsx`**：讀取 store 的狀態並渲染畫面，將玩家操作送回 store。
 
 ## 目前限制
 
-- LLM 與混合模式的自動回合流程仍保留在 `gameStore.ts` 內，尚未遷移到共用引擎。這是後續重構項目，見 [issue #37](https://github.com/elsatheassist-crypto/mahjong-game-v2/issues/37)。
-- 模擬框架目前只驅動演算法 AI 的回合引擎，不會渲染 UI，也不模擬玩家的輔助提示或手動按鈕。UI 行為以 store 測試與瀏覽器實際操作驗證。
+- 模擬框架預設驅動演算法 AI，不會渲染 UI，也不模擬玩家的輔助提示或手動按鈕。UI 行為以 store 測試與瀏覽器實際操作驗證。要模擬 LLM 或混合決策時，把 `createLLMBackedAgent()` 或 `createHybridAgent()` 產生的 agent 傳給 `simulateGame()` 或 `stepAutoTurn()`（`callLLM` 需 mock）。
 - 目前沒有從遊戲畫面匯出牌局的功能。需要重現牌局時，從 bug 回報或畫面重建情境 JSON。
 - 台數計算已包含基本胡、門清、平胡、碰碰胡、清一色、混一色、字一色、大三元、大四喜、自摸、槓上開花與花牌胡。天胡、地胡、人胡、海底撈月、河底撈魚與搶槓胡目前只有計分規則定義，尚無觸發流程，詳見 `src/core/score.ts` 的註解。
 - 專案沒有 React 測試套件。UI 行為透過 store 測試與瀏覽器操作驗證。
