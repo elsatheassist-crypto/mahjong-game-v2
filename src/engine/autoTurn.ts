@@ -120,14 +120,14 @@ async function stepDraw(state: GameState, agent: AIAgent): Promise<AutoTurnResul
 
   const events: GameLogEvent[] = [];
 
-  // The last wall tile drawn, matching the old store's read after
-  // flower compensation.
-  const drawnTile = newState.wall.tiles[newState.wall.position - 1];
-  if (drawnTile) {
+  // The tile nextTurn actually drew: the wall front tile it consumed.
+  // The log records this tile even when flower compensation replaces it.
+  const drawnTileForLog = newState.wall.tiles[newState.wall.position - 1];
+  if (drawnTileForLog) {
     events.push({
       type: 'draw',
       player: newState.currentPlayer,
-      tile: formatTileCode(drawnTile),
+      tile: formatTileCode(drawnTileForLog),
       wallRemaining: getRemainingCount(newState.wall),
       source: 'wall',
     });
@@ -136,6 +136,11 @@ async function stepDraw(state: GameState, agent: AIAgent): Promise<AutoTurnResul
   const beforeCompensation = newState;
   newState = compensateFlowers(newState);
   events.push(...flowerEvents(beforeCompensation, newState));
+
+  // The old store read the drawn tile after flower compensation: a drawn
+  // flower moved to the flower area and its replacement is the tile in
+  // hand, so melds are offered on that replacement (暗槓/補槓).
+  const drawnTileForAction = newState.wall.tiles[newState.wall.position - 1];
 
   const flowerWinResult = checkFlowerWin(newState);
   if (flowerWinResult.winner !== null) {
@@ -154,7 +159,9 @@ async function stepDraw(state: GameState, agent: AIAgent): Promise<AutoTurnResul
     return { state: winState, events, nextDelayMs: null };
   }
 
-  const selfDrawnActions = drawnTile ? getSelfDrawnActions(aiPlayer, drawnTile) : [];
+  const selfDrawnActions = drawnTileForAction
+    ? getSelfDrawnActions(aiPlayer, drawnTileForAction)
+    : [];
   if (selfDrawnActions.length > 0) {
     const decision = await agent.decideSelfDrawn(aiPlayer, selfDrawnActions, newState);
     if (decision.action === 'meld' && decision.meldAction) {

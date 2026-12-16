@@ -1206,11 +1206,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
         if (result.state.currentPlayer === 0) {
           set({ state: result.state, isAITurn: false });
           syncHumanAssistAfterTransition(set, get, result.state);
+        } else if (result.nextDelayMs === null) {
+          // The engine stopped the loop on a PLAYING state for another
+          // AI (discard error fallback or no-tile result): same as the
+          // old fallbackAIDiscard, release the flag instead of wedging.
+          set({ state: result.state, isAITurn: false });
+          syncHumanAssistAfterTransition(set, get, result.state);
         } else {
           set({ state: result.state });
-          if (result.nextDelayMs !== null) {
-            setTimeout(() => get().executeAITurn(), result.nextDelayMs);
-          }
+          setTimeout(() => get().executeAITurn(), result.nextDelayMs);
         }
       } else {
         clearPendingAssist(set);
