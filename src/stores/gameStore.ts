@@ -6,7 +6,6 @@ import {
   startGame as startGameCore,
   playerDrawTile as playerDrawTileCore,
   playerDiscardTile as playerDiscardTileCore,
-  nextTurn,
   aiDiscardTile,
   skipAction,
   setWinner,
@@ -24,10 +23,10 @@ import {
 import { drawTile } from '../core/wall';
 import { createAI } from '../ai';
 import { createLLMAgent } from '../ai/llm/agent';
-import { AIDecision } from '../ai/base';
-import { calculateShanten } from '../ai/helpers';
+import { DEFAULT_HYBRID_CONFIG, resolveAgent } from '../ai/hybridAgent';
+import type { AutoTurnResult } from '../engine/autoTurn';
 import { canWinByClaimingDiscard, checkWin } from '../core/win';
-import { Tile, Suit, isSameTile } from '../core/tile';
+import { Tile, isSameTile } from '../core/tile';
 import { getChiOptions, getPengOption, getGangOption, getAvailableActions, getSelfDrawnActions, canAngang, MeldAction } from '../core/meld';
 import { stepAutoTurn } from '../engine/autoTurn';
 
@@ -52,11 +51,8 @@ interface LLMConfigData {
   model: string;
 }
 
-export type HybridConfig = {
-  discard: 'algorithm' | 'llm';
-  meld: 'algorithm' | 'llm';
-  hu: 'algorithm' | 'llm';
-};
+import type { HybridConfig } from '../ai/hybridAgent';
+export type { HybridConfig, HybridMethod } from '../ai/hybridAgent';
 
 interface GameStore {
   state: GameState;
@@ -136,11 +132,6 @@ function saveLLMConfig(config: LLMConfigData | null): void {
 }
 
 const HYBRID_STORAGE_KEY = 'mahjong-hybrid-config';
-const DEFAULT_HYBRID_CONFIG: HybridConfig = {
-  discard: 'algorithm',
-  meld: 'algorithm',
-  hu: 'algorithm',
-};
 
 function loadHybridConfig(): HybridConfig {
   try {
@@ -1184,427 +1175,47 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
 
-    if (aiMode === 'algorithm') {
-      const result = await stepAutoTurn(state, createAI(difficulty));
+    // One path for every mode: resolve the routing table to a single
+    // agent, then run the shared engine. LLM and hybrid turns use the
+    // same transitions as algorithm turns; only the brain differs.
+    const { agent, usesLLM } = resolveAgent(aiMode, { difficulty, llmConfig, hybridConfig });
+    if (usesLLM) {
+      set({ isLLMThinking: true });
+    }
 
-      const fresh = get().state;
-      if (fresh !== state) {
-        if (fresh.phase !== GamePhase.PLAYING || fresh.currentPlayer === 0) {
-          set({ isAITurn: false });
-        }
-        return;
-      }
+    let result: AutoTurnResult;
+    try {
+      result = await stepAutoTurn(state, agent);
+    } catch (error) {
+      console.error('AI turn error, discarding first tile as fallback:', error);
+      set({ isLLMThinking: false });
+      fallbackAIDiscard(state, set, get);
+      return;
+    }
+    set({ isLLMThinking: false });
 
-      if (result.state.phase === GamePhase.PLAYING) {
-        if (result.state.currentPlayer === 0) {
-          set({ state: result.state, isAITurn: false });
-          syncHumanAssistAfterTransition(set, get, result.state);
-        } else if (result.nextDelayMs === null) {
-          set({ state: result.state, isAITurn: false });
-          syncHumanAssistAfterTransition(set, get, result.state);
-        } else {
-          set({ state: result.state });
-          setTimeout(() => get().executeAITurn(), result.nextDelayMs);
-        }
-      } else {
-        clearPendingAssist(set);
-        set({ state: result.state, isAITurn: false });
+    const fresh = get().state;
+    if (fresh !== state) {
+      if (fresh.phase !== GamePhase.PLAYING || fresh.currentPlayer === 0) {
+        set({ isAITurn: false });
       }
       return;
     }
 
-    if (state.turnAction === 'draw') {
-      if (isDrawLimitReached(state)) {
-        clearPendingAssist(set);
-        set({
-          state: {
-            ...state,
-            phase: GamePhase.REVEAL,
-            winner: null,
-            winType: null,
-          },
-          isAITurn: false,
-        });
-        return;
-      }
-
-      // AI draws a tile
-      let newState = nextTurn(state);
-      if (newState.phase === GamePhase.GAME_OVER) {
-        clearPendingAssist(set);
-        set({ state: newState, isAITurn: false });
-        return;
-      }
-
-      // AI 摸牌後檢查並補花
-      newState = compensateFlowers(newState);
-
-       // 檢查花牌胡牌（七搶一或八仙過海）
-        const flowerWinResult = checkFlowerWin(newState);
-        if (flowerWinResult.winner !== null) {
-          newState = setWinner(newState, flowerWinResult.winner, 'flower');
-          clearPendingAssist(set);
-          set({ state: newState, isAITurn: false });
-          return;
-        }
-
-      // Get the drawn tile (the tile at wall.position - 1 is the last drawn)
-      const drawnTile = newState.wall.tiles[newState.wall.position - 1];
-      const aiPlayer = getCurrentPlayer(newState);
-
-      // DEBUG: log AI hand status after drawing
-      const { calculateShanten } = await import('../ai/helpers');
-      const aiShanten = calculateShanten(aiPlayer.hand);
-      const aiMelds = aiPlayer.melds.length;
-      const aiHandSize = aiPlayer.hand.length;
-      const aiMeldTiles = aiPlayer.melds.reduce((s, m) => s + m.tiles.length, 0);
-      const tileStr = (t: Tile) => `${t.suit[0]}${t.value}`;
-      console.log(`[DEBUG AI #${newState.currentPlayer}] drawn=${drawnTile?.id} handSize=${aiHandSize} melds=${aiMelds}(${aiMeldTiles}tiles) total=${aiHandSize+aiMeldTiles} shanten=${aiShanten}`);
-      console.log(`[DEBUG AI #${newState.currentPlayer} hand]`, aiPlayer.hand.map(tileStr).join(' '), '| melds:', aiPlayer.melds.map(m => m.type + ':' + m.tiles.map(tileStr).join('')).join(' '));
-
-      // Check for self-drawn win (自摸) before other actions
-      const winResult = checkWin(aiPlayer.hand, aiPlayer.melds);
-      if (winResult.isWin) {
-        const winState = setWinner(newState, newState.currentPlayer, 'zimo');
-        clearPendingAssist(set);
-        set({ state: winState, isAITurn: false });
-        return;
-      }
-
-      // Check for self-drawn actions (angang, upgrade peng to gang)
-      const selfDrawnActions = drawnTile ? getSelfDrawnActions(aiPlayer, drawnTile) : [];
-
-      if (selfDrawnActions.length > 0) {
-        let decision: AIDecision;
-
-        const shouldUseLLMForSelfDrawn =
-          (aiMode === 'llm' && llmConfig) ||
-          (aiMode === 'hybrid' && llmConfig && hybridConfig.hu === 'llm');
-
-        if (shouldUseLLMForSelfDrawn) {
-          set({ isLLMThinking: true });
-          const llmAgent = createLLMAgent({
-            provider: llmConfig!.provider,
-            apiKey: llmConfig!.apiKey,
-            model: llmConfig!.model,
-          });
-          try {
-            decision = await llmAgent.decideSelfDrawn(aiPlayer, selfDrawnActions, newState);
-            set({ isLLMThinking: false });
-          } catch (e) {
-            console.warn('[Fallback] LLM 發生錯誤，自動切換至演算法 AI 代打');
-            console.error('LLM self-drawn decision error:', e);
-            set({ isLLMThinking: false });
-            const ai = createAI(difficulty);
-            decision = await ai.decideSelfDrawn(aiPlayer, selfDrawnActions, newState);
-          }
-        } else {
-          const ai = createAI(difficulty);
-          decision = await ai.decideSelfDrawn(aiPlayer, selfDrawnActions, newState);
-        }
-
-        if (decision.action === 'meld' && decision.meldAction) {
-          const meldAction = decision.meldAction;
-
-          if (meldAction.type === 'hu') {
-            // Self-drawn win
-            const winState = setWinner(newState, newState.currentPlayer, 'zimo');
-            clearPendingAssist(set);
-            set({ state: winState, isAITurn: false });
-            return;
-          } else if (
-            meldAction.type === 'angang' ||
-            (meldAction.type === 'gang' && meldAction.meld.source === 'self')
-          ) {
-            // Self-drawn kong (暗槓/補槓) and its replacement draw
-            const meldState = performSelfDrawnKong(newState, newState.currentPlayer, meldAction);
-
-            // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a
-            // draw like any other and may complete the flower win.
-            const flowerWinResult = checkFlowerWin(meldState);
-            if (flowerWinResult.winner !== null) {
-              const winState = setWinner(meldState, flowerWinResult.winner, 'flower');
-              clearPendingAssist(set);
-              set({ state: winState, isAITurn: false });
-              return;
-            }
-
-            // 槓上開花: the replacement tile may complete the hand
-            const postKongPlayer = meldState.players[meldState.currentPlayer];
-            const kongWinResult = checkWin(postKongPlayer.hand, postKongPlayer.melds);
-            if (kongWinResult.isWin) {
-              const winState = setWinner(meldState, meldState.currentPlayer, 'zimo');
-              clearPendingAssist(set);
-              set({ state: winState, isAITurn: false });
-              return;
-            }
-
-            set({ state: meldState });
-            setTimeout(() => get().executeAITurn(), 800);
-            return;
-          }
-        }
-      }
-
-      // No self-drawn actions or passed, continue to discard
-      set({ state: newState });
-      // After drawing, AI needs to discard
-      setTimeout(() => get().executeAITurn(), 800);
-    } else if (state.turnAction === 'discard') {
-      const aiPlayer = getCurrentPlayer(state);
-
-      if (aiMode === 'llm' && llmConfig) {
-        set({ isLLMThinking: true });
-
-        const llmAgent = createLLMAgent({
-          provider: llmConfig.provider,
-          apiKey: llmConfig.apiKey,
-          model: llmConfig.model,
-        });
-
-        llmAgent.decide(aiPlayer, state).then((result) => {
-          const currentState = get().state;
-          if (currentState.phase !== GamePhase.PLAYING) {
-            set({ isLLMThinking: false, isAITurn: false });
-            return;
-          }
-
-          const newState = aiDiscardTile(currentState, result.tile);
-          set({ state: newState, isLLMThinking: false });
-
-          if (newState.phase === GamePhase.PLAYING) {
-            if (newState.currentPlayer === 0) {
-              set({ isAITurn: false });
-            } else {
-              setTimeout(() => get().executeAITurn(), 500);
-            }
-          } else {
-            set({ isAITurn: false });
-          }
-        }).catch(async (e) => {
-          console.warn('[Fallback] LLM 發生錯誤，自動切換至演算法 AI 代打');
-          console.error('LLM AI error:', e);
-          set({ isLLMThinking: false });
-          const ai = createAI(difficulty);
-          try {
-          const tile = await ai.decideDiscard(aiPlayer, state);
-          const newState = aiDiscardTile(state, tile);
-          set({ state: newState, isAITurn: false });
-          syncHumanAssistAfterTransition(set, get, newState);
-        } catch (e2) {
-          fallbackAIDiscard(state, set, get);
-        }
-      });
-    } else if (aiMode === 'hybrid' && llmConfig) {
-        const shouldUseLLMForDiscard = hybridConfig.discard === 'llm';
-
-        if (shouldUseLLMForDiscard) {
-          set({ isLLMThinking: true });
-
-          const llmAgent = createLLMAgent({
-            provider: llmConfig.provider,
-            apiKey: llmConfig.apiKey,
-            model: llmConfig.model,
-          });
-
-          llmAgent.decide(aiPlayer, state).then((result) => {
-            const currentState = get().state;
-            if (currentState.phase !== GamePhase.PLAYING) {
-              set({ isLLMThinking: false, isAITurn: false });
-              return;
-            }
-
-            const newState = aiDiscardTile(currentState, result.tile);
-          set({ state: newState, isLLMThinking: false });
-
-          if (newState.phase === GamePhase.PLAYING) {
-            if (newState.currentPlayer === 0) {
-              set({ isAITurn: false });
-              syncHumanAssistAfterTransition(set, get, newState);
-            } else {
-              setTimeout(() => get().executeAITurn(), 500);
-            }
-            } else {
-              set({ isAITurn: false });
-            }
-          }).catch(async (e) => {
-            console.warn('[Fallback] LLM 發生錯誤，自動切換至演算法 AI 代打');
-            console.error('Hybrid LLM discard error:', e);
-            set({ isLLMThinking: false });
-            const ai = createAI(difficulty);
-            try {
-              const tile = await ai.decideDiscard(aiPlayer, state);
-              const newState = aiDiscardTile(state, tile);
-              set({ state: newState, isAITurn: false });
-              syncHumanAssistAfterTransition(set, get, newState);
-            } catch (e2) {
-              fallbackAIDiscard(state, set, get);
-            }
-          });
-        } else {
-          const ai = createAI(difficulty);
-
-          try {
-            const tileToDiscard = await ai.decideDiscard(aiPlayer, state);
-            if (tileToDiscard) {
-              const newState = aiDiscardTile(state, tileToDiscard);
-              set({ state: newState });
-
-              if (newState.phase === GamePhase.PLAYING) {
-                if (newState.currentPlayer === 0) {
-                  set({ isAITurn: false });
-                  syncHumanAssistAfterTransition(set, get, newState);
-                } else {
-                  setTimeout(() => get().executeAITurn(), ai.getThinkTime());
-                }
-              } else {
-                set({ isAITurn: false });
-              }
-            }
-          } catch (e) {
-            console.error('Hybrid algorithm discard error:', e);
-            fallbackAIDiscard(state, set, get);
-          }
-        }
+    if (result.state.phase === GamePhase.PLAYING) {
+      if (result.state.currentPlayer === 0) {
+        set({ state: result.state, isAITurn: false });
+        syncHumanAssistAfterTransition(set, get, result.state);
+      } else if (result.nextDelayMs === null) {
+        set({ state: result.state, isAITurn: false });
+        syncHumanAssistAfterTransition(set, get, result.state);
       } else {
-        // No LLM config, fall back to algorithm
-        const ai = createAI(difficulty);
-        try {
-        const tile = await ai.decideDiscard(aiPlayer, state);
-        const newState = aiDiscardTile(state, tile);
-        set({ state: newState, isAITurn: false });
-        syncHumanAssistAfterTransition(set, get, newState);
-      } catch (e2) {
-        fallbackAIDiscard(state, set, get);
+        set({ state: result.state });
+        setTimeout(() => get().executeAITurn(), result.nextDelayMs);
       }
-    }
-  } else if (state.turnAction === 'waiting') {
-      const aiPlayer = getCurrentPlayer(state);
-      // A player can never claim their own discard: treat it as no
-      // available actions so the empty path below advances the turn
-      // without ever evaluating the discarder's own tile.
-      const isOwnDiscard = state.currentPlayer === state.lastDiscardPlayer;
-      const canWin = isOwnDiscard
-        ? false
-        : canWinByClaimingDiscard(aiPlayer.hand, aiPlayer.melds, state.lastDiscard!);
-      const availableActions = isOwnDiscard
-        ? []
-        : getAvailableActions(aiPlayer, state.lastDiscard!, state.players[state.lastDiscardPlayer!].id, aiPlayer.id, canWin);
-
-      if (availableActions.length > 0) {
-        let decision: AIDecision;
-
-        const shouldUseLLMForMeld =
-          (aiMode === 'llm' && llmConfig) ||
-          (aiMode === 'hybrid' && llmConfig && hybridConfig.meld === 'llm');
-
-        if (shouldUseLLMForMeld) {
-          set({ isLLMThinking: true });
-          const llmAgent = createLLMAgent({
-            provider: llmConfig!.provider,
-            apiKey: llmConfig!.apiKey,
-            model: llmConfig!.model,
-          });
-          try {
-            decision = await llmAgent.decideMeld(aiPlayer, availableActions, state);
-            set({ isLLMThinking: false });
-          } catch (e) {
-            console.warn('[Fallback] LLM 發生錯誤，自動切換至演算法 AI 代打');
-            console.error('LLM meld decision error:', e);
-            set({ isLLMThinking: false });
-            const ai = createAI(difficulty);
-            decision = await ai.decideMeld(aiPlayer, availableActions, state);
-          }
-        } else {
-          const ai = createAI(difficulty);
-          decision = await ai.decideMeld(aiPlayer, availableActions, state);
-        }
-
-        // The decision resolved onto the snapshot captured at entry. If
-        // the game moved on while the AI was thinking, abandon it instead
-        // of set()ing the stale state over the fresh one (the discard-LLM
-        // path re-reads the same way).
-        const fresh = get().state;
-        if (
-          fresh.turnAction !== 'waiting' ||
-          fresh.currentPlayer !== state.currentPlayer ||
-          fresh.lastDiscard?.id !== state.lastDiscard?.id
-        ) {
-          if (fresh.phase !== GamePhase.PLAYING || fresh.currentPlayer === 0) {
-            set({ isAITurn: false });
-          }
-          return;
-        }
-
-        if (decision.action === 'meld' && decision.meldAction) {
-          let newState: GameState;
-          const meldAction = decision.meldAction;
-
-          if (meldAction.type === 'hu') {
-            newState = setWinner(fresh, fresh.currentPlayer, 'dianpao');
-            clearPendingAssist(set);
-            set({ state: newState, isAITurn: false });
-            return;
-          } else if (meldAction.type === 'peng') {
-            const handTileIds = meldAction.tiles.map(t => t.id);
-            newState = playerPeng(fresh, fresh.currentPlayer, handTileIds, meldAction.meld.tiles);
-          } else if (meldAction.type === 'gang') {
-            const handTileIds = meldAction.tiles.map(t => t.id);
-            newState = playerGang(fresh, fresh.currentPlayer, handTileIds, meldAction.meld.tiles);
-
-            // 檢查花牌胡牌（七搶一或八仙過海）— the kong replacement is a
-            // draw like any other and may complete the flower win.
-            const flowerWinResult = checkFlowerWin(newState);
-            if (flowerWinResult.winner !== null) {
-              newState = setWinner(newState, flowerWinResult.winner, 'flower');
-              clearPendingAssist(set);
-              set({ state: newState, isAITurn: false });
-              return;
-            }
-          } else if (meldAction.type === 'chi') {
-            const handTileIds = meldAction.tiles.map(t => t.id);
-            newState = playerChi(fresh, fresh.currentPlayer, handTileIds, meldAction.meld.tiles);
-          } else {
-            newState = skipAction(fresh);
-          }
-
-          // Win check after forming a meld from a discard. Only a kong
-          // leaves a pending self-drawn tile (its replacement draw), so
-          // only a kong can produce a legitimate 槓上開花 here. After
-          // peng/chi the hand may be complete, but the completing tile
-          // came from a discard — the player must discard (issue #31).
-          if (hasPendingSelfDrawnTile(newState)) {
-            const afterMeldPlayer = newState.players[newState.currentPlayer];
-            const winResult = checkWin(afterMeldPlayer.hand, afterMeldPlayer.melds);
-            if (winResult.isWin) {
-              const winState = setWinner(newState, newState.currentPlayer, 'zimo');
-              clearPendingAssist(set);
-              set({ state: winState, isAITurn: false });
-              return;
-            }
-          }
-
-          set({ state: newState });
-
-          if (newState.phase === GamePhase.PLAYING && newState.currentPlayer !== 0) {
-            setTimeout(() => get().executeAITurn(), 500);
-          } else {
-            set({ isAITurn: false });
-            syncHumanAssistAfterTransition(set, get, newState);
-          }
-          return;
-        }
-      }
-
-      const newState = skipAction(state);
-      set({ state: newState });
-
-      if (newState.phase === GamePhase.PLAYING && newState.currentPlayer !== 0) {
-        setTimeout(() => get().executeAITurn(), 300);
-      } else {
-        set({ isAITurn: false });
-        syncHumanAssistAfterTransition(set, get, newState);
-      }
+    } else {
+      clearPendingAssist(set);
+      set({ state: result.state, isAITurn: false });
     }
   },
 }));
