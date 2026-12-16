@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GamePhase } from '../core/game';
 import { createAIConfig, type AIAgent, type AIDecision } from '../ai/base';
+import type { ScenarioSpec, PlayerSpec } from '../sim/scenario';
 import { formatGameLog } from '../sim/log';
 import { simulateGame } from '../sim/simulate';
 
@@ -10,14 +11,12 @@ import { simulateGame } from '../sim/simulate';
  * for a fixed seed.
  */
 
-function ronScenario() {
+function ronScenario(): ScenarioSpec {
+  const p1: PlayerSpec = { hand: '123m 456m 789m 123p 55s 4s 6s' };
   return {
-    players: [
-      {},
-      { hand: '123m 456m 789m 123p 55s 4s 6s' },
-    ],
+    players: [{}, p1],
     currentPlayer: 1,
-    turnAction: 'waiting' as const,
+    turnAction: 'waiting',
     lastDiscard: '5s',
     lastDiscardPlayer: 0,
   };

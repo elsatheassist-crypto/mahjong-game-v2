@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GamePhase } from '../core/game';
 import { Suit, type Tile } from '../core/tile';
 import { formatTileCode, parseTiles } from '../core/tileNotation';
-import { ScenarioError, buildScenarioState } from '../sim/scenario';
+import { ScenarioError, buildScenarioState, type ScenarioSpec } from '../sim/scenario';
 
 function codes(tiles: Tile[]): string[] {
   return tiles.map(formatTileCode);
@@ -83,11 +83,11 @@ describe('buildScenarioState', () => {
   });
 
   it('builds identically on repeated calls', () => {
-    const spec = {
+    const spec: ScenarioSpec = {
       players: [{ hand: '123m 456m 789m 123p 55s 4s 6s' }],
       wall: '9m 8m 7m',
       seed: 5,
-    } as const;
+    };
 
     const layout = (s: ReturnType<typeof buildScenarioState>) =>
       JSON.stringify({

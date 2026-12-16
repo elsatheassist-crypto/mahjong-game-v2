@@ -19,8 +19,10 @@ function formatEvent(event: GameLogEvent): string {
   switch (event.type) {
     case 'game-start':
       return `game-start (wall ${event.wallRemaining})`;
-    case 'draw':
-      return `P${event.player} draw ${event.tile} (${event.source} wall ${event.wallRemaining})`;
+    case 'draw': {
+      const source = event.source === 'wall' ? '' : `${event.source} `;
+      return `P${event.player} draw ${event.tile} (${source}wall ${event.wallRemaining})`;
+    }
     case 'flower':
       return `P${event.player} flower [${event.tiles.join(',')}]`;
     case 'discard':
