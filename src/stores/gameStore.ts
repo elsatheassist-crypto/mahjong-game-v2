@@ -19,6 +19,8 @@ import {
   checkFlowerWin,
   getRemainingTiles,
   hasPendingSelfDrawnTile,
+  isDrawLimitReached,
+  settleReveal,
 } from '../core/game';
 import { drawTile } from '../core/wall';
 import { createAI } from '../ai';
@@ -28,7 +30,7 @@ import { calculateShanten } from '../ai/helpers';
 import { canWinByClaimingDiscard, checkWin } from '../core/win';
 import { Tile, Suit, isSameTile } from '../core/tile';
 import { getChiOptions, getPengOption, getGangOption, getAvailableActions, getSelfDrawnActions, canAngang, MeldAction } from '../core/meld';
-import { calculateScoreBreakdown } from '../core/score';
+import { stepAutoTurn } from '../engine/autoTurn';
 
 let humanAssistAutoPlayTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -375,7 +377,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (state.turnAction !== 'draw') return;
 
     // 檢查流局條件（鐵八墩規則：剩餘牌數 <= 16 張時流局）
-    if (getRemainingTiles(state) <= 16) {
+    if (isDrawLimitReached(state)) {
       clearPendingAssist(set);
       set({
         state: {
@@ -457,7 +459,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     // 檢查是否需要進入流局（鐵八墩規則：剩餘牌數 <= 16 張時流局）
     if (newState.phase === GamePhase.PLAYING && newState.turnAction === 'draw') {
-      if (getRemainingTiles(newState) <= 16) {
+      if (isDrawLimitReached(newState)) {
         set({
           state: {
             ...newState,
@@ -636,49 +638,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { state } = get();
     if (state.phase !== GamePhase.REVEAL) return;
 
-    const players = [...state.players];
-    let finalBreakdown = undefined;
-
-    if (state.winner !== null) {
-      const winner = players[state.winner];
-      // The kong replacement tile is the only self-draw between a kong and
-      // the player's discard, so a kong lastAction at a zimo win is 槓上開花.
-      const isKongReplacementWin =
-        state.lastAction === 'angang' || state.lastAction === 'gang';
-      const specialType =
-        state.winType === 'flower'
-          ? 'flower'
-          : state.winType === 'zimo'
-            ? (isKongReplacementWin ? 'gangshanghua' : 'zimo')
-            : undefined;
-      // For a ron the claimed tile is still state.lastDiscard and never
-      // entered the winner's hand, but it is part of the winning shape —
-      // score the full claimed hand. Flower wins keep the hand as-is:
-      // they score from the flower area and skip the shape gate.
-      const scoringHand =
-        state.winType === 'dianpao' && state.lastDiscard
-          ? [...winner.hand, state.lastDiscard]
-          : winner.hand;
-      const scoreResult = calculateScoreBreakdown(
-        scoringHand,
-        winner.melds,
-        specialType,
-        winner.flowers.length,
-      );
-      finalBreakdown = scoreResult;
-
-      players[state.winner] = {
-        ...winner,
-        score: winner.score + scoreResult.total,
-      };
-    }
-
-    const newState: GameState = {
-      ...state,
-      phase: GamePhase.GAME_OVER,
-      winScoreBreakdown: finalBreakdown,
-      players,
-    };
+    const newState = settleReveal(state);
 
     clearPendingAssist(set);
     set({ state: newState, lastDrawnTileId: null });
@@ -1227,9 +1187,42 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
 
+    if (aiMode === 'algorithm') {
+      // The headless engine owns the automatic turn flow. The store
+      // keeps only glue: staleness, state, and the next-turn scheduling.
+      const result = await stepAutoTurn(state, createAI(difficulty));
+
+      // The engine acted on the snapshot captured at entry. If the game
+      // moved on while it worked, abandon the result instead of set()ing
+      // the stale state over the fresh one.
+      const fresh = get().state;
+      if (fresh !== state) {
+        if (fresh.phase !== GamePhase.PLAYING || fresh.currentPlayer === 0) {
+          set({ isAITurn: false });
+        }
+        return;
+      }
+
+      if (result.state.phase === GamePhase.PLAYING) {
+        if (result.state.currentPlayer === 0) {
+          set({ state: result.state, isAITurn: false });
+          syncHumanAssistAfterTransition(set, get, result.state);
+        } else {
+          set({ state: result.state });
+          if (result.nextDelayMs !== null) {
+            setTimeout(() => get().executeAITurn(), result.nextDelayMs);
+          }
+        }
+      } else {
+        clearPendingAssist(set);
+        set({ state: result.state, isAITurn: false });
+      }
+      return;
+    }
+
     if (state.turnAction === 'draw') {
       // 檢查流局條件（鐵八墩規則：剩餘牌數 <= 16 張時流局）
-      if (getRemainingTiles(state) <= 16) {
+      if (isDrawLimitReached(state)) {
         clearPendingAssist(set);
         set({
           state: {
@@ -1368,37 +1361,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     } else if (state.turnAction === 'discard') {
       const aiPlayer = getCurrentPlayer(state);
 
-      if (aiMode === 'algorithm') {
-        const ai = createAI(difficulty);
-        const thinkTime = ai.getThinkTime();
-
-        try {
-          const tileToDiscard = await ai.decideDiscard(aiPlayer, state);
-          if (tileToDiscard) {
-            const newState = aiDiscardTile(state, tileToDiscard);
-            // DEBUG: log discard decision result
-            const aiPlayerIdx = state.currentPlayer;
-            const afterHand = newState.players[aiPlayerIdx].hand;
-            const tileStr = (t: Tile) => `${t.suit[0]}${t.value}`;
-            console.log(`[DEBUG discardResult #${aiPlayerIdx}] discarded=${tileToDiscard.id} beforeSize=${aiPlayer.hand.length} afterSize=${afterHand.length} shanten=${calculateShanten(afterHand)} hand=${afterHand.map(tileStr).join(' ')}`);
-            set({ state: newState });
-
-            if (newState.phase === GamePhase.PLAYING) {
-              if (newState.currentPlayer === 0) {
-                set({ isAITurn: false });
-                syncHumanAssistAfterTransition(set, get, newState);
-              } else {
-                setTimeout(() => get().executeAITurn(), thinkTime);
-              }
-            } else {
-              set({ isAITurn: false });
-            }
-          }
-        } catch (e) {
-          console.error('Algorithm AI error:', e);
-          fallbackAIDiscard(state, set, get);
-        }
-      } else if (aiMode === 'llm' && llmConfig) {
+      if (aiMode === 'llm' && llmConfig) {
         set({ isLLMThinking: true });
 
         const llmAgent = createLLMAgent({
