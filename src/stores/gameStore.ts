@@ -17,7 +17,6 @@ import {
   performSelfDrawnKong,
   compensateFlowers,
   checkFlowerWin,
-  getRemainingTiles,
   hasPendingSelfDrawnTile,
   isDrawLimitReached,
   settleReveal,
