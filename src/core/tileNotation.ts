@@ -59,8 +59,6 @@ function parseHonorGroup(digits: string, specs: TileSpec[]): void {
 function parseToken(token: string, specs: TileSpec[]): void {
   if (token.length === 0) return;
 
-  // Grouped expansion covers single tiles too: digits + suit letter
-  // ('123m' -> 1m,2m,3m; '55p' -> two 5p; '11z'; '3z').
   const groupMatch = token.match(/^(\d+)([mspz])$/);
   if (groupMatch) {
     const [, digits, suitLetter] = groupMatch;
@@ -72,7 +70,6 @@ function parseToken(token: string, specs: TileSpec[]): void {
     return;
   }
 
-  // Individual flower token ('f1'..'f8').
   const flowerMatch = token.match(/^f([1-8])$/);
   if (flowerMatch) {
     specs.push({ suit: Suit.FLOWER, value: Number(flowerMatch[1]) });

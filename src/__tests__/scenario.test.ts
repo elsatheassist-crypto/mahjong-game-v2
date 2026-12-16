@@ -74,8 +74,6 @@ describe('buildScenarioState', () => {
 
     expect(state.wall.position).toBe(0);
     expect(codes(state.wall.tiles.slice(0, 3))).toEqual(['9m', '8m', '7m']);
-    // Full deck is 144 tiles; the scenario consumed 16 hand tiles. The
-    // wall holds its own 3 front tokens plus the remaining 125 copies.
     expect(state.wall.tiles).toHaveLength(144 - 16);
     for (const tile of state.wall.tiles.slice(3)) {
       expect(tile.suit).toBeDefined();
@@ -121,7 +119,6 @@ describe('buildScenarioState', () => {
   });
 
   it('rejects more than 4 players', () => {
-    // The tuple type caps at 4 seats; the runtime guard is for JSON input.
     const fivePlayers = [{}, {}, {}, {}, {}] as unknown as ScenarioSpec['players'];
     expect(() =>
       buildScenarioState({ players: fivePlayers })

@@ -6,12 +6,6 @@ import { buildScenarioState, type ScenarioSpec, type PlayerSpec } from '../sim/s
 import { formatGameLog } from '../sim/log';
 import { simulateGame } from '../sim/simulate';
 
-/**
- * Headless simulations must run the same auto-turn engine as the real
- * game, reproduce wins with score breakdowns, and stay deterministic
- * for a fixed seed.
- */
-
 function ronScenario(): ScenarioSpec {
   const p1: PlayerSpec = { hand: '123m 456m 789m 123p 55s 4s 6s' };
   return {
@@ -101,7 +95,6 @@ describe('simulateGame', () => {
     expect(result.state.phase).toBe(GamePhase.GAME_OVER);
     expect(result.steps).toBeGreaterThan(0);
 
-    // The scripted peng was applied and the meld survives to the end.
     const peng = result.state.players[2].melds.find(
       m => m.type === 'peng' && m.tiles.length === 3
     );
@@ -131,7 +124,6 @@ describe('simulateGame', () => {
     expect(first.state.phase).toBe(GamePhase.GAME_OVER);
     expect(first.steps).toBeGreaterThan(0);
 
-    // The log must contain real turn flow, not just terminal events.
     expect(first.events.some(e => e.type === 'draw')).toBe(true);
     expect(first.events.some(e => e.type === 'discard')).toBe(true);
     expect(first.events[0].type).toBe('game-start');
@@ -155,12 +147,9 @@ describe('simulateGame', () => {
     const expected = buildScenarioState({ ...scenario, seed: 7 });
     const result = await simulateGame({ scenario, seed: 7 });
 
-    // Player 0 discards from its fixed hand first; player 1's draw is
-    // the first padded wall tile, shuffled with the CLI seed.
     const firstDraw = result.events.find(e => e.type === 'draw');
     expect(firstDraw).toMatchObject({ player: 1, tile: formatTileCode(expected.wall.tiles[0]) });
 
-    // Same seed replays identically; a different seed reshuffles the wall.
     const replay = await simulateGame({ scenario, seed: 7 });
     expect(replay.events).toEqual(result.events);
   });

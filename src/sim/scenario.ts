@@ -66,8 +66,6 @@ function toSpecs(input: TileInput): TileSpec[] {
   const specs: TileSpec[] = [];
   for (const token of input) {
     if (typeof token === 'string') {
-      // Array entries accept the same grouped notation as a whole
-      // string ('123m' expands to three tiles).
       specs.push(...parseTiles(token).map(t => ({ suit: t.suit, value: t.value })));
     } else {
       specs.push({ suit: token.suit, value: token.value });
@@ -80,7 +78,6 @@ function tileKey(spec: TileSpec): string {
   return `${spec.suit}-${spec.value}`;
 }
 
-/** Validate supply: <=4 of each non-flower, <=1 of each flower. */
 function validateSupply(specs: TileSpec[]): void {
   const counts = new Map<string, { count: number; spec: TileSpec }>();
   for (const spec of specs) {
@@ -165,7 +162,6 @@ export function buildScenarioState(spec: ScenarioSpec): GameState {
     ...discardSequenceSpecs,
   ]);
 
-  // Padding: remaining copies of the full deck, seeded shuffle.
   const used = new Map<string, number>();
   const countUsed = (s: TileSpec) => used.set(tileKey(s), (used.get(tileKey(s)) ?? 0) + 1);
   hands.flat().forEach(countUsed);
@@ -208,7 +204,6 @@ export function buildScenarioState(spec: ScenarioSpec): GameState {
     [remaining[i], remaining[j]] = [remaining[j], remaining[i]];
   }
 
-  // Deterministic tile ids in allocation order.
   let nextId = 0;
   const allocate = (s: TileSpec): Tile => {
     nextId++;

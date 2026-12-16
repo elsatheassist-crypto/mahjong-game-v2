@@ -60,8 +60,6 @@ async function main() {
       for (let game = 0; game < args.games; game++) {
         const seed = args.seed + game;
 
-        // Keep stdout clean: AI decision logs and wall noise go to
-        // stderr while the simulation runs.
         const originalLog = console.log;
         console.log = (...logArgs) => console.error(...logArgs);
         let result;

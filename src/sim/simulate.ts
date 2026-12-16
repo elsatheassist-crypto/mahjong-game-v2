@@ -44,8 +44,6 @@ export async function simulateGame(options: SimulateOptions = {}): Promise<Simul
 
   let state = options.scenario
     ? buildScenarioState(
-        // The CLI --seed must reach the scenario's wall padding too when
-        // the scenario file does not pin its own seed.
         options.scenario.seed === undefined && options.seed !== undefined
           ? { ...options.scenario, seed: options.seed }
           : options.scenario
@@ -81,8 +79,6 @@ export async function simulateGame(options: SimulateOptions = {}): Promise<Simul
   let outcome: SimulationOutcome;
 
   if (state.phase === GamePhase.REVEAL) {
-    // The engine logs win/draw events at setWinner time; only the
-    // settlement score is added here.
     state = settleReveal(state);
     if (state.winner !== null && state.winScoreBreakdown) {
       events.push({
@@ -107,9 +103,6 @@ export async function simulateGame(options: SimulateOptions = {}): Promise<Simul
     outcome = { kind: 'incomplete' };
   }
 
-  // Terminal event: the log always ends with a game-end line. A draw
-  // reached through the engine already logged draw-game; a scenario
-  // that starts REVEAL/GAME_OVER only gets game-end here.
   events.push({ type: 'game-end', winner: state.winner });
 
   return { state, events, outcome, steps };

@@ -23,13 +23,6 @@ import { canWinByClaimingDiscard, checkWin } from '../core/win';
 import { getRemainingCount } from '../core/wall';
 import { AIAgent } from '../ai/base';
 
-/**
- * The single owner of the automatic turn flow. Reproduces the
- * algorithm-mode behavior of the old gameStore.executeAITurn exactly,
- * with no zustand, timers, DOM or LLM — so simulations and the real
- * game run the same engine and reproduced bugs stay fixed.
- */
-
 export interface AutoTurnResult {
   state: GameState;
   events: GameLogEvent[];
@@ -68,7 +61,6 @@ function buildWinEvent(
     : { type: 'win', player: winner, winType, discarder };
 }
 
-/** Newly gained flower tiles per player between two states. */
 function flowerEvents(before: GameState, after: GameState): GameLogEvent[] {
   const events: GameLogEvent[] = [];
   for (let i = 0; i < after.players.length; i++) {
@@ -81,10 +73,6 @@ function flowerEvents(before: GameState, after: GameState): GameLogEvent[] {
   return events;
 }
 
-/**
- * The tile a kong drew as its replacement: the added hand tile, or the
- * flower that went straight to the player's flower area.
- */
 function findReplacementTile(before: GameState, after: GameState, playerIndex: number): Tile | null {
   const beforePlayer = before.players[playerIndex];
   const afterPlayer = after.players[playerIndex];
@@ -99,7 +87,6 @@ function findReplacementTile(before: GameState, after: GameState, playerIndex: n
 }
 
 async function stepDraw(state: GameState, agent: AIAgent): Promise<AutoTurnResult> {
-  // 流局（鐵八墩）：remaining tiles at the threshold end the game.
   if (isDrawLimitReached(state)) {
     const drawn = { ...state, phase: GamePhase.REVEAL, winner: null, winType: null };
     return {
@@ -120,8 +107,6 @@ async function stepDraw(state: GameState, agent: AIAgent): Promise<AutoTurnResul
 
   const events: GameLogEvent[] = [];
 
-  // The tile nextTurn actually drew: the wall front tile it consumed.
-  // The log records this tile even when flower compensation replaces it.
   const drawnTileForLog = newState.wall.tiles[newState.wall.position - 1];
   if (drawnTileForLog) {
     events.push({
@@ -137,9 +122,6 @@ async function stepDraw(state: GameState, agent: AIAgent): Promise<AutoTurnResul
   newState = compensateFlowers(newState);
   events.push(...flowerEvents(beforeCompensation, newState));
 
-  // The old store read the drawn tile after flower compensation: a drawn
-  // flower moved to the flower area and its replacement is the tile in
-  // hand, so melds are offered on that replacement (暗槓/補槓).
   const drawnTileForAction = newState.wall.tiles[newState.wall.position - 1];
 
   const flowerWinResult = checkFlowerWin(newState);
@@ -151,7 +133,6 @@ async function stepDraw(state: GameState, agent: AIAgent): Promise<AutoTurnResul
 
   const aiPlayer = getCurrentPlayer(newState);
 
-  // 自摸 before any meld option, as in the old store.
   const winResult = checkWin(aiPlayer.hand, aiPlayer.melds);
   if (winResult.isWin) {
     const winState = setWinner(newState, newState.currentPlayer, 'zimo');
@@ -196,8 +177,6 @@ async function stepDraw(state: GameState, agent: AIAgent): Promise<AutoTurnResul
           }
           events.push(...flowerEvents(newState, meldState));
 
-          // The replacement is a draw like any other: it may complete a
-          // flower win or a 槓上開花.
           const meldFlowerWin = checkFlowerWin(meldState);
           if (meldFlowerWin.winner !== null) {
             const winState = setWinner(meldState, meldFlowerWin.winner, 'flower');
@@ -219,7 +198,6 @@ async function stepDraw(state: GameState, agent: AIAgent): Promise<AutoTurnResul
     }
   }
 
-  // No self-drawn actions, or the agent passed: continue to discard.
   return { state: newState, events, nextDelayMs: DRAW_DELAY_MS };
 }
 
@@ -246,8 +224,6 @@ async function stepDiscard(state: GameState, agent: AIAgent): Promise<AutoTurnRe
     const newState = aiDiscardTile(state, tileToDiscard);
     return { state: newState, events: discardEvents(state, newState), nextDelayMs: thinkTime };
   } catch {
-    // Same fallback as the old store's fallbackAIDiscard: discard the
-    // first tile and never surface the AI error to the caller.
     const firstTile = aiPlayer.hand[0];
     if (!firstTile) {
       return { state, events: [], nextDelayMs: null };
@@ -259,9 +235,6 @@ async function stepDiscard(state: GameState, agent: AIAgent): Promise<AutoTurnRe
 
 async function stepWaiting(state: GameState, agent: AIAgent): Promise<AutoTurnResult> {
   const aiPlayer = getCurrentPlayer(state);
-  // A player can never claim their own discard: treat it as no
-  // available actions so the empty path below advances the turn
-  // without ever evaluating the discarder's own tile.
   const isOwnDiscard = state.currentPlayer === state.lastDiscardPlayer;
   const canWin = isOwnDiscard
     ? false
@@ -277,13 +250,11 @@ async function stepWaiting(state: GameState, agent: AIAgent): Promise<AutoTurnRe
       );
 
   if (availableActions.length === 0) {
-    // Own-discard auto-skip or nothing to claim: no pass event.
     return { state: skipAction(state), events: [], nextDelayMs: PASS_DELAY_MS };
   }
 
   const decision = await agent.decideMeld(aiPlayer, availableActions, state);
   if (decision.action !== 'meld' || !decision.meldAction) {
-    // A real decision was made and declined.
     return {
       state: skipAction(state),
       events: [{ type: 'pass', player: state.currentPlayer }],
@@ -312,7 +283,6 @@ async function stepWaiting(state: GameState, agent: AIAgent): Promise<AutoTurnRe
   } else if (meldAction.type === 'chi') {
     newState = playerChi(state, state.currentPlayer, handTileIds, meldAction.meld.tiles);
   } else {
-    // Unknown action type: walk the turn like a declined decision.
     return {
       state: skipAction(state),
       events: [{ type: 'pass', player: state.currentPlayer }],
@@ -321,7 +291,6 @@ async function stepWaiting(state: GameState, agent: AIAgent): Promise<AutoTurnRe
   }
 
   if (newState === state) {
-    // The engine refused the claim (stale/impossible): walk the turn.
     return {
       state: newState,
       events: [{ type: 'pass', player: state.currentPlayer }],
@@ -352,8 +321,6 @@ async function stepWaiting(state: GameState, agent: AIAgent): Promise<AutoTurnRe
     }
     events.push(...flowerEvents(state, newState));
 
-    // The kong replacement is a draw like any other and may complete a
-    // flower win.
     const flowerWinResult = checkFlowerWin(newState);
     if (flowerWinResult.winner !== null) {
       const winState = setWinner(newState, flowerWinResult.winner, 'flower');
@@ -362,9 +329,7 @@ async function stepWaiting(state: GameState, agent: AIAgent): Promise<AutoTurnRe
     }
   }
 
-  // Win check after forming a meld from a discard. Only a kong leaves a
-  // pending self-drawn tile (its replacement draw), so only a kong can
-  // produce a legitimate 槓上開花 here (issue #31).
+  // issue #31
   if (hasPendingSelfDrawnTile(newState)) {
     const afterMeldPlayer = newState.players[newState.currentPlayer];
     const winResult = checkWin(afterMeldPlayer.hand, afterMeldPlayer.melds);

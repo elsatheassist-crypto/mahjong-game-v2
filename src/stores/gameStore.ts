@@ -375,7 +375,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (state.currentPlayer !== 0) return;
     if (state.turnAction !== 'draw') return;
 
-    // 檢查流局條件（鐵八墩規則：剩餘牌數 <= 16 張時流局）
     if (isDrawLimitReached(state)) {
       clearPendingAssist(set);
       set({
@@ -456,7 +455,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     clearPendingAssist(set);
     const newState = skipAction(state);
 
-    // 檢查是否需要進入流局（鐵八墩規則：剩餘牌數 <= 16 張時流局）
     if (newState.phase === GamePhase.PLAYING && newState.turnAction === 'draw') {
       if (isDrawLimitReached(newState)) {
         set({
@@ -1187,13 +1185,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     if (aiMode === 'algorithm') {
-      // The headless engine owns the automatic turn flow. The store
-      // keeps only glue: staleness, state, and the next-turn scheduling.
       const result = await stepAutoTurn(state, createAI(difficulty));
 
-      // The engine acted on the snapshot captured at entry. If the game
-      // moved on while it worked, abandon the result instead of set()ing
-      // the stale state over the fresh one.
       const fresh = get().state;
       if (fresh !== state) {
         if (fresh.phase !== GamePhase.PLAYING || fresh.currentPlayer === 0) {
@@ -1207,9 +1200,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
           set({ state: result.state, isAITurn: false });
           syncHumanAssistAfterTransition(set, get, result.state);
         } else if (result.nextDelayMs === null) {
-          // The engine stopped the loop on a PLAYING state for another
-          // AI (discard error fallback or no-tile result): same as the
-          // old fallbackAIDiscard, release the flag instead of wedging.
           set({ state: result.state, isAITurn: false });
           syncHumanAssistAfterTransition(set, get, result.state);
         } else {
@@ -1224,7 +1214,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     if (state.turnAction === 'draw') {
-      // 檢查流局條件（鐵八墩規則：剩餘牌數 <= 16 張時流局）
       if (isDrawLimitReached(state)) {
         clearPendingAssist(set);
         set({
