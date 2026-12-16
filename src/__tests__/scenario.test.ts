@@ -113,6 +113,45 @@ describe('buildScenarioState', () => {
     ).toThrow(ScenarioError);
   });
 
+  it('expands grouped tokens inside array inputs', () => {
+    const state = buildScenarioState({ players: [{ hand: ['123m', '456m'] }] });
+
+    expect(state.players[0].hand).toHaveLength(6);
+    expect(codes(state.players[0].hand)).toEqual(['1m', '2m', '3m', '4m', '5m', '6m']);
+  });
+
+  it('rejects more than 4 players', () => {
+    // The tuple type caps at 4 seats; the runtime guard is for JSON input.
+    const fivePlayers = [{}, {}, {}, {}, {}] as unknown as ScenarioSpec['players'];
+    expect(() =>
+      buildScenarioState({ players: fivePlayers })
+    ).toThrow(/players/);
+  });
+
+  it('rejects currentPlayer outside 0..3', () => {
+    expect(() => buildScenarioState({ currentPlayer: 4 })).toThrow(/currentPlayer/);
+    expect(() => buildScenarioState({ currentPlayer: -1 })).toThrow(/currentPlayer/);
+  });
+
+  it('rejects lastDiscardPlayer outside 0..3', () => {
+    expect(() =>
+      buildScenarioState({
+        turnAction: 'waiting',
+        lastDiscard: '5s',
+        lastDiscardPlayer: 5,
+      })
+    ).toThrow(/lastDiscardPlayer/);
+  });
+
+  it('counts discardSequence tiles against the tile supply', () => {
+    expect(() =>
+      buildScenarioState({ players: [{ hand: '1111m' }], discardSequence: '1m' })
+    ).toThrow(ScenarioError);
+    expect(() =>
+      buildScenarioState({ players: [{ hand: '111m' }], discardSequence: '1m' })
+    ).not.toThrow();
+  });
+
   it('rejects a waiting scenario without lastDiscard', () => {
     expect(() =>
       buildScenarioState({ currentPlayer: 1, turnAction: 'waiting', lastDiscardPlayer: 0 })

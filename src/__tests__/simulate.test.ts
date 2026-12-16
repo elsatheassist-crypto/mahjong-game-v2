@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { GamePhase } from '../core/game';
 import { createAIConfig, type AIAgent, type AIDecision } from '../ai/base';
-import type { ScenarioSpec, PlayerSpec } from '../sim/scenario';
+import { formatTileCode } from '../core/tileNotation';
+import { buildScenarioState, type ScenarioSpec, type PlayerSpec } from '../sim/scenario';
 import { formatGameLog } from '../sim/log';
 import { simulateGame } from '../sim/simulate';
 
@@ -144,6 +145,24 @@ describe('simulateGame', () => {
 
     expect(result.outcome).toEqual({ kind: 'incomplete' });
     expect(result.steps).toBe(5);
+  });
+
+  it('applies the CLI seed to scenario wall padding', async () => {
+    const scenario: ScenarioSpec = {
+      players: [{ hand: '123m 456m 789m 123p 55s 4s 6s' }],
+    };
+
+    const expected = buildScenarioState({ ...scenario, seed: 7 });
+    const result = await simulateGame({ scenario, seed: 7 });
+
+    // Player 0 discards from its fixed hand first; player 1's draw is
+    // the first padded wall tile, shuffled with the CLI seed.
+    const firstDraw = result.events.find(e => e.type === 'draw');
+    expect(firstDraw).toMatchObject({ player: 1, tile: formatTileCode(expected.wall.tiles[0]) });
+
+    // Same seed replays identically; a different seed reshuffles the wall.
+    const replay = await simulateGame({ scenario, seed: 7 });
+    expect(replay.events).toEqual(result.events);
   });
 
   it('throws on a no-progress loop instead of hanging', async () => {

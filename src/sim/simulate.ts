@@ -43,7 +43,13 @@ export async function simulateGame(options: SimulateOptions = {}): Promise<Simul
   const events: GameLogEvent[] = [];
 
   let state = options.scenario
-    ? buildScenarioState(options.scenario)
+    ? buildScenarioState(
+        // The CLI --seed must reach the scenario's wall padding too when
+        // the scenario file does not pin its own seed.
+        options.scenario.seed === undefined && options.seed !== undefined
+          ? { ...options.scenario, seed: options.seed }
+          : options.scenario
+      )
     : startGame(createInitialState(), createSeededRandom(seed));
 
   events.push({ type: 'game-start', wallRemaining: getRemainingCount(state.wall) });

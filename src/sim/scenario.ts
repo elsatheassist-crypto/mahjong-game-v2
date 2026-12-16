@@ -66,11 +66,9 @@ function toSpecs(input: TileInput): TileSpec[] {
   const specs: TileSpec[] = [];
   for (const token of input) {
     if (typeof token === 'string') {
-      const parsed = parseTiles(token);
-      if (parsed.length !== 1) {
-        throw new ScenarioError(`Tile token '${token}' must be a single tile`);
-      }
-      specs.push({ suit: parsed[0].suit, value: parsed[0].value });
+      // Array entries accept the same grouped notation as a whole
+      // string ('123m' expands to three tiles).
+      specs.push(...parseTiles(token).map(t => ({ suit: t.suit, value: t.value })));
     } else {
       specs.push({ suit: token.suit, value: token.value });
     }
@@ -109,6 +107,24 @@ function validateSupply(specs: TileSpec[]): void {
  * behind them, shuffled with the seeded rng from spec.seed ?? 0.
  */
 export function buildScenarioState(spec: ScenarioSpec): GameState {
+  if (spec.players && spec.players.length > 4) {
+    throw new ScenarioError(`players has ${spec.players.length} entries, at most 4 seats exist`);
+  }
+  if (
+    spec.currentPlayer !== undefined &&
+    (!Number.isInteger(spec.currentPlayer) || spec.currentPlayer < 0 || spec.currentPlayer > 3)
+  ) {
+    throw new ScenarioError(`currentPlayer ${spec.currentPlayer} is outside 0..3`);
+  }
+  if (
+    spec.lastDiscardPlayer !== undefined &&
+    (!Number.isInteger(spec.lastDiscardPlayer) ||
+      spec.lastDiscardPlayer < 0 ||
+      spec.lastDiscardPlayer > 3)
+  ) {
+    throw new ScenarioError(`lastDiscardPlayer ${spec.lastDiscardPlayer} is outside 0..3`);
+  }
+
   const playerSpecs = SEATS.map((_, i) => spec.players?.[i]);
 
   const hands: TileSpec[][] = [];
@@ -136,6 +152,8 @@ export function buildScenarioState(spec: ScenarioSpec): GameState {
   }
 
   const wallSpecs = spec.wall ? toSpecs(spec.wall) : [];
+  const discardSequenceSpecs =
+    spec.discardSequence !== undefined ? toSpecs(spec.discardSequence) : [];
 
   validateSupply([
     ...hands.flat(),
@@ -144,6 +162,7 @@ export function buildScenarioState(spec: ScenarioSpec): GameState {
     ...flowerLists.flat(),
     ...(lastDiscardSpec ? [lastDiscardSpec] : []),
     ...wallSpecs,
+    ...discardSequenceSpecs,
   ]);
 
   // Padding: remaining copies of the full deck, seeded shuffle.
@@ -155,6 +174,7 @@ export function buildScenarioState(spec: ScenarioSpec): GameState {
   flowerLists.flat().forEach(countUsed);
   if (lastDiscardSpec) countUsed(lastDiscardSpec);
   wallSpecs.forEach(countUsed);
+  discardSequenceSpecs.forEach(countUsed);
 
   const deckSpecs: TileSpec[] = [];
   for (const suit of [Suit.WAN, Suit.TIAO, Suit.TONG]) {
@@ -226,7 +246,7 @@ export function buildScenarioState(spec: ScenarioSpec): GameState {
 
   let discardSequence: Tile[];
   if (spec.discardSequence !== undefined) {
-    discardSequence = toSpecs(spec.discardSequence).map(allocate);
+    discardSequence = discardSequenceSpecs.map(allocate);
   } else {
     discardSequence = [...materializedDiscards.flat()];
     if (lastDiscardTile) discardSequence.push(lastDiscardTile);
