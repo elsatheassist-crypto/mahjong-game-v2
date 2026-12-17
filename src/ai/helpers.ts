@@ -1,4 +1,4 @@
-import { Tile, Suit, isSameTile } from '../core/tile';
+import { Tile, Suit, isSameTile, isNumberSuit } from '../core/tile';
 import { GameState } from '../core/game';
 import { getTileKey, countTiles } from '../utils/tileHelper';
 
@@ -135,6 +135,92 @@ export function evaluateDiscards(
   });
 
   return evaluations;
+}
+
+/**
+ * Whether the seat should play defensively against another seat's threat.
+ * Shared by Normal and Hard so danger only affects discard scoring when
+ * someone is actually close to winning.
+ */
+export function shouldDefend(
+  gameState: GameState,
+  playerIndex: number,
+  shanten: number
+): boolean {
+  for (let i = 0; i < gameState.players.length; i++) {
+    if (i === playerIndex) continue;
+    const otherPlayer = gameState.players[i];
+
+    if (otherPlayer.hand.length <= 3) {
+      return true;
+    }
+
+    if (otherPlayer.hand.length <= 6 && shanten > 2) {
+      return true;
+    }
+  }
+
+  if (shanten <= 1) return false;
+
+  const remaining = gameState.wall.tiles.length - gameState.wall.position;
+  if (remaining < 20 && shanten > 2) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Relative keep-value of a tile in hand. Lower values are more disposable.
+ * Isolated honors are below isolated terminals because they cannot form
+ * sequences at all, while honors only gain keep-value once paired or tripled.
+ */
+export function evaluateTileValue(tile: Tile, hand: Tile[], shanten: number): number {
+  let value = 0;
+  const counts = countTiles(hand);
+  const key = getTileKey(tile);
+  const count = counts.get(key) ?? 0;
+
+  if (count >= 3) value += 3;
+  else if (count === 2) value += 2;
+  else if (count === 1) value += 1;
+
+  if (isNumberSuit(tile)) {
+    const suit = tile.suit;
+    const val = tile.value;
+
+    const hasNear = hand.some(
+      t => t.id !== tile.id && t.suit === suit && Math.abs(t.value - val) <= 2
+    );
+    if (hasNear) value += 1;
+
+    // 1/9 孤張：進張面窄（只有 4 張 vs mid-tile 的 8 張），應更積極淘汰
+    if (val === 1 || val === 9) {
+      const hasAdjacent = hand.some(
+        t => t.id !== tile.id && t.suit === suit && Math.abs(t.value - val) <= 2
+      );
+      if (!hasAdjacent && count === 1) {
+        // shanten=0 已聽牌不換，shanten=1 小罰，shanten>1 盡快換
+        const isoPenalty = shanten === 1 ? 1 : shanten > 1 ? 2 : 0;
+        value -= isoPenalty;
+      }
+    }
+  }
+
+  // 字牌的基礎價值只在成對或成刻時給，孤張沒有這個價值
+  if (tile.suit === Suit.JIAN) {
+    if (count >= 2) value += 2;
+  } else if (tile.suit === Suit.FENG) {
+    if (count >= 2) value += 1;
+  }
+
+  // 孤張字牌：無法成順子，價值應低於孤張 1/9
+  if ((tile.suit === Suit.JIAN || tile.suit === Suit.FENG) && count === 1) {
+    const isoPenalty = shanten === 1 ? 2 : shanten > 1 ? 3 : 0;
+    value -= isoPenalty;
+  }
+
+  return value;
 }
 
 export interface DangerAssessment {

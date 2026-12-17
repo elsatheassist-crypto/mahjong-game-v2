@@ -3,7 +3,7 @@ import { Player } from '../core/player';
 import { GameState } from '../core/game';
 import { MeldAction } from '../core/meld';
 import { AIAgent, AIConfig, AIDecision, createAIConfig } from './base';
-import { calculateShanten, calculateTileDanger, getImprovementCount } from './helpers';
+import { calculateShanten, calculateTileDanger, evaluateTileValue, getImprovementCount, shouldDefend } from './helpers';
 
 export class NormalAI implements AIAgent {
   config: AIConfig = createAIConfig('normal');
@@ -18,6 +18,9 @@ export class NormalAI implements AIAgent {
     if (hand.length === 0) throw new Error('No tiles in hand');
 
     const remainingDeck = this.estimateRemainingDeck(gameState);
+    const playerIndex = this.getPlayerIndex(player, gameState);
+    const currentShanten = calculateShanten(hand);
+    const isDefending = shouldDefend(gameState, playerIndex, currentShanten);
     let bestTile = hand[0];
     let bestScore = Infinity;
 
@@ -27,9 +30,12 @@ export class NormalAI implements AIAgent {
       const testHand = hand.filter((_, idx) => idx !== i);
       const shanten = calculateShanten(testHand);
       const improvements = getImprovementCount(testHand, remainingDeck);
-      const danger = calculateTileDanger(hand[i], gameState, this.getPlayerIndex(player, gameState));
+      const danger = calculateTileDanger(hand[i], gameState, playerIndex);
+      const tileValue = evaluateTileValue(hand[i], hand, currentShanten);
 
-      const score = shanten * 10 - improvements + danger * 0.5;
+      const score = shanten * 10 - improvements
+        + (isDefending ? danger * 0.5 : 0)
+        + tileValue * 0.1;
       debugChoices.push({ tileId: hand[i].id, shanten, improvements, danger, score });
 
       if (score < bestScore) {
